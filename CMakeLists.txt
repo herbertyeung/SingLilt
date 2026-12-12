@@ -44,7 +44,7 @@ source_group("Tests" FILES tests/CoreTests.cpp tests/SingingTests.h tests/Singin
 if(NOT SINGLILT_BUILD_APP)
     return()
 endif()
-if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Desktop support requires Windows, Linux or macOS. Use -DSINGLILT_BUILD_APP=OFF for core tests.")
 endif()
 if(WIN32)

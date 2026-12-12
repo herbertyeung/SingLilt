@@ -8,7 +8,6 @@ Install Xcode and select its developer directory. Install Homebrew, then run:
 
 ```sh
 ./scripts/setup-macos.sh
-./scripts/build-macos.sh -DPython3_EXECUTABLE="$(brew --prefix python@3.12)/bin/python3.12"
 ./script/build_and_run.sh
 ```
 

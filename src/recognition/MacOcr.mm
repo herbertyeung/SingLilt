@@ -49,8 +49,10 @@ OcrText recognizeMacText(const QImage &original, const QString &language)
         auto observations = [request.results sortedArrayUsingComparator:^NSComparisonResult(
                                                  VNRecognizedTextObservation *a, VNRecognizedTextObservation *b) {
           const double delta = CGRectGetMidY(a.boundingBox) - CGRectGetMidY(b.boundingBox);
-          if (std::abs(delta) > 0.005)
+          if (delta != 0.0)
               return delta > 0 ? NSOrderedAscending : NSOrderedDescending;
+          if (a.boundingBox.origin.x == b.boundingBox.origin.x)
+              return NSOrderedSame;
           return a.boundingBox.origin.x < b.boundingBox.origin.x ? NSOrderedAscending : NSOrderedDescending;
         }];
         NSRegularExpression *words = [NSRegularExpression regularExpressionWithPattern:@"\\S+"

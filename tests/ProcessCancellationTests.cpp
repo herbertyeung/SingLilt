@@ -8,12 +8,12 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QTemporaryDir tmp;
-    QString pidFile = tmp.filePath("child.pid");
+    QString pidFile = tmp.filePath("child's pid");
     QProcess process;
     singlilt::StaffProcessJob job;
     if (!job.configure(process))
         return 1;
-    process.start("/bin/sh", {"-c", "sleep 60 & echo $! > '" + pidFile + "'; wait"});
+    process.start("/bin/sh", {"-c", "sleep 60 & echo $! > \"$1\"; wait", "sh", pidFile});
     if (!process.waitForStarted(1000))
         return 2;
     QElapsedTimer deadline;
@@ -25,6 +25,8 @@ int main(int argc, char **argv)
         return 3;
     pid_t child = file.readAll().trimmed().toInt();
     job.terminate();
+    if (child <= 0)
+        return 4;
     process.waitForFinished(2000);
     for (int i = 0; i < 200 && kill(child, 0) == 0; ++i)
         QThread::msleep(10);

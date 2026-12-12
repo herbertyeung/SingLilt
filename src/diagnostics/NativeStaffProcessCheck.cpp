@@ -16,15 +16,13 @@
 #include <QTemporaryDir>
 #include <QProcess>
 #ifdef Q_OS_UNIX
-#include <signal.h>
-#endif
-#include <chrono>
-#include <stdexcept>
-#include <thread>
-#ifdef Q_OS_LINUX
 #include <cerrno>
 #include <signal.h>
 #endif
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -84,13 +82,25 @@ bool processEnded(int processId, const QString &procRoot = "/proc")
     }
     return false;
 #else
-    if (processId <= 0) return false;
-    for (int i=0;i<300;++i) {
-        if (::kill(processId,0)!=0) return true;
+    Q_UNUSED(procRoot);
+    if (processId <= 0)
+        return false;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (elapsed.elapsed() < 3000)
+    {
+        if (::kill(processId, 0) != 0)
+            return errno == ESRCH;
         QProcess status;
         status.start("/bin/ps", {"-o", "stat=", "-p", QString::number(processId)});
-        status.waitForFinished(1000);
-        if (status.readAllStandardOutput().trimmed().startsWith('Z')) return true;
+        if (!status.waitForFinished(int(std::max<qint64>(0, 3000 - elapsed.elapsed()))))
+        {
+            status.kill();
+            status.waitForFinished(100);
+            return false;
+        }
+        if (status.readAllStandardOutput().trimmed().startsWith('Z'))
+            return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     return false;
