@@ -286,7 +286,7 @@ Glyph classify(const Raster &raster, const QRect &box, const std::vector<Templat
     return result;
 }
 
-std::vector<Template> accidentalTemplates()
+std::vector<Template> accidentalTemplates(int pageThreshold)
 {
     std::vector<Template> result;
     QFont font("Microsoft YaHei UI");
@@ -302,7 +302,8 @@ std::vector<Template> accidentalTemplates()
             // The musical flat, natural and sharp are consecutive Unicode characters.
             painter.drawText(QPointF(8, 28), QString(QChar(0x266e + alter)));
         }
-        const auto raster = makeRaster(image);
+        // A separate threshold for the isolated glyph can change thin, antialiased strokes.
+        const Raster raster{image.convertToFormat(QImage::Format_Grayscale8), pageThreshold, {}};
         const auto box = tightBox(raster, image.rect());
         if (!box.isEmpty())
             result.push_back({alter, normalized(raster, box), double(box.width()) / box.height()});
@@ -320,9 +321,10 @@ bool readAccidental(const Raster &raster, const QRect &digit, const std::vector<
     {
         const auto &box = component.box;
         const int gap = digit.left() - box.right();
-        if (gap <= 0 || gap > height * 0.65 || box.height() < height * 0.35 || box.height() > height * 0.85 ||
+        // Fallback fonts can place a short sharp or flat just above the digit's midpoint.
+        if (gap <= 0 || gap > height * 0.65 || box.height() < height * 0.25 || box.height() > height * 0.85 ||
             box.width() < 3 || box.width() > box.height() || box.bottom() < digit.top() ||
-            box.bottom() > digit.top() + height * 0.85 || box.top() > digit.top() + height * 0.35)
+            box.bottom() > digit.top() + height * 0.85 || box.top() > digit.top() + height * 0.5)
             continue;
         // A small raised sign is independent of the digit match. Even a close match needs review.
         note.confidence = std::min(note.confidence, 0.68);
@@ -1318,7 +1320,7 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                    .arg(irregular);
     if (braced)
         recoverNumberedChords(raster, templates, systems, sourceScale, result.score);
-    const auto signs = accidentalTemplates();
+    const auto signs = accidentalTemplates(raster.threshold);
     bool hasAccidentals = false;
     for (auto &note : result.score.notes)
     {
