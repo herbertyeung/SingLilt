@@ -474,9 +474,13 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     auto *timer = new QTimer(this);
     QObject::connect(timer, &QTimer::timeout, this, [this] { updatePlayback(); });
     timer->start(25);
-    auto *space = new QShortcut(QKeySequence(Qt::Key_Space), view_);
-    space->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(space, &QShortcut::activated, play_, &QPushButton::click);
+    auto *space = new QShortcut(QKeySequence(Qt::Key_Space), this);
+    QObject::connect(space, &QShortcut::activated, this,
+                     [this]
+                     {
+                         if (!keyboardHost_ || !keyboardHost_->performing())
+                             play_->click();
+                     });
     try
     {
         createNumberedProject(NewScoreDialog::initialScore());
@@ -858,6 +862,7 @@ void MainWindow::selectNote(int index, bool seek)
                 if (player_.previewNote(pitch, it->program, project_.score.baseVelocity))
                 {
                     notePreviewLoading_ = true;
+                    refreshCloudTaskUi();
                     centralWidget()->setEnabled(false);
                     setStatus("ui.classroom.loading_audio");
                 }
@@ -949,6 +954,7 @@ void MainWindow::updatePlayback()
     if (notePreviewLoading_)
     {
         notePreviewLoading_ = false;
+        refreshCloudTaskUi();
         centralWidget()->setEnabled(!busy_ && !audioLoading_);
         setStatusMessage(player_.errorString().isEmpty() ? player_.deviceName() : player_.errorString());
     }

@@ -134,8 +134,9 @@ void runMenuIconsCheck(MainWindow &window, LanguageManager &languages, const QCo
                 const auto *undo = window.findChild<QAction *>("menuUndo");
                 const auto belongsTo = [&](const char *action, const char *menu)
                 {
-                    return window.findChild<QMenu *>(menu)->actions().contains(
-                        window.findChild<QAction *>(action));
+                    const auto *group = window.findChild<QMenu *>(menu);
+                    auto *item = window.findChild<QAction *>(action);
+                    return group && item && group->actions().contains(item);
                 };
                 check(
                     "Commands are grouped by task",

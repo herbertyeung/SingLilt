@@ -267,6 +267,7 @@ class MainWindow : public QMainWindow
     void previewLocalStaffResult();
     void applyLocalStaffResult();
     void discardLocalStaffResult();
+    bool cloudWorkspaceAvailable() const;
     void refreshCloudTaskUi();
     void previewCloudResult();
     void applyCloudResult();

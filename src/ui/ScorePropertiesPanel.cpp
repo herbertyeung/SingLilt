@@ -16,7 +16,8 @@
 
 namespace singlilt
 {
-ScorePropertiesPanel::ScorePropertiesPanel(Presentation presentation, QWidget *parent) : QWidget(parent)
+ScorePropertiesPanel::ScorePropertiesPanel(Presentation presentation, QWidget *parent)
+    : QWidget(parent), presentation_(presentation)
 {
     const bool dialog = presentation == Presentation::NewScore;
     setObjectName("scorePropertiesPanel");
@@ -152,7 +153,9 @@ Score ScorePropertiesPanel::editedScore(const Score &base) const
     auto score = base;
     score.title = title_->text().trimmed().toStdString();
     if (score.title.empty())
-        score.title = trText("messages.storage.untitled").toStdString();
+        score.title =
+            trText(presentation_ == Presentation::NewScore ? "ui.editor.untitled" : "messages.storage.untitled")
+                .toStdString();
     score.subtitle = subtitle_->text().toStdString();
     score.lyricist = lyricist_->text().toStdString();
     score.composer = composer_->text().toStdString();

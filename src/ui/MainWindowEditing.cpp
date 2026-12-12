@@ -288,6 +288,7 @@ void MainWindow::removeNote()
         showError(QStringLiteral("ui.error.last_note"));
         return;
     }
+    // Erasing a note alone would invalidate written measure coverage and timed key anchors.
     if (!project_.score.writtenMeasures.empty() || !project_.score.keyChanges.empty())
     {
         setStatus("ui.editor.structure_unavailable");

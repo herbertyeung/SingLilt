@@ -32,6 +32,7 @@ struct Row
     double y = 0;
     double height = 0;
     int count = 0;
+    int left = 0, right = 0;
 };
 struct Glyph
 {
@@ -870,9 +871,13 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             auto found = std::find_if(rows.begin(), rows.end(), [&](const Row &row)
                                       { return std::abs(row.y - box.y()) < row.height * 0.3; });
             if (found == rows.end())
-                rows.push_back({double(box.y()), double(box.height()), 1});
+                rows.push_back({double(box.y()), double(box.height()), 1, box.left(), box.right()});
             else
+            {
                 ++found->count;
+                found->left = std::min(found->left, box.left());
+                found->right = std::max(found->right, box.right());
+            }
         }
         std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.y < b.y; });
         // A short final system can have just one bar. Require a matching full row and a barline
@@ -891,7 +896,10 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                           return std::none_of(raster.components.begin(), raster.components.end(),
                                               [&](const Component &mark)
                                               {
-                                                  return mark.box.width() <= row.height * 0.3 &&
+                                                  return mark.box.center().x() >= row.left - 3 * row.height &&
+                                                         mark.box.center().x() <= row.right + 3 * row.height &&
+                                                         mark.box.height() <= row.height * 4 &&
+                                                         mark.box.width() <= row.height * 0.3 &&
                                                          mark.box.top() < row.y - row.height * 0.25 &&
                                                          mark.box.bottom() > row.y + row.height * 1.25;
                                               });

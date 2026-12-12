@@ -28,6 +28,7 @@ class ScorePropertiesPanel final : public QWidget
     std::function<void()> edited;
 
   private:
+    const Presentation presentation_;
     bool loading_ = false;
     QLineEdit *title_, *subtitle_, *lyricist_, *composer_;
     QComboBox *key_, *beatUnit_;

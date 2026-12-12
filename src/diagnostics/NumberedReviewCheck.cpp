@@ -111,7 +111,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                       window.project_.image.convertToFormat(QImage::Format_RGB32) ==
                                           inputRaster.convertToFormat(QImage::Format_RGB32));
                             metrics.insert("recognizedInputNotes", int(window.project_.score.notes.size()));
-                            if (window.canReflowNumberedImage())
+                            if (views && window.canReflowNumberedImage())
                             {
                                 views->setCurrentIndex(1);
                                 check("An actual recognized PNG opens the existing numbered editor workspace",

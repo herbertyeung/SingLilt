@@ -105,8 +105,8 @@ if(MSVC)
     target_compile_options(SingLilt PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
 endif()
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX "Source" FILES ${APP_FILES})
-include(cmake/DeployRuntime.cmake)
 include(cmake/PianoNative.cmake)
+include(cmake/DeployRuntime.cmake)
 add_executable(SingLiltAudioDecoderTests tests/AudioDecoderProcessTests.cpp
     src/recognition/linux/AudioDecoder.h src/recognition/linux/AudioDecoder.cpp
     src/i18n/LanguageManager.h src/i18n/LanguageManager.cpp)

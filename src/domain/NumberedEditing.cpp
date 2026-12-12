@@ -42,7 +42,7 @@ int inferredNumberedPickupTicks(const Score &score)
     const auto bar = ticksPerBar(score);
     for (const auto &note : score.notes)
     {
-        if (!note.hasImageAnchor || note.source.width <= 0 || note.line != first.line)
+        if (!note.hasImageAnchor || note.source.width <= 0)
             return 0;
         if (note.measure != first.measure)
             return ticks < bar ? ticks : 0;

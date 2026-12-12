@@ -166,7 +166,12 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                         check("Compact new-score screenshot", dialog->grab().save(folder + "/new-score.png"));
                         details->click();
                         check("Optional score metadata is accessible on demand", subtitle->isVisible());
-                        dialog->findChild<QLineEdit *>("editorTitle")->setText(QStringLiteral("春日练习"));
+                        auto *newTitle = dialog->findChild<QLineEdit *>("editorTitle");
+                        newTitle->clear();
+                        auto *newScore = dynamic_cast<NewScoreDialog *>(dialog);
+                        check("Blank titles keep the numbered score default",
+                              newScore && newScore->score().title == NewScoreDialog::initialScore().title);
+                        newTitle->setText(QStringLiteral("春日练习"));
                         subtitle->setText(QStringLiteral("简谱创作 · 四小节起步"));
                         dialog->findChild<QLineEdit *>("editorComposer")->setText(QStringLiteral("示例作者"));
                         dialog->accept();

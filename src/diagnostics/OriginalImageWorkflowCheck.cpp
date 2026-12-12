@@ -363,6 +363,8 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                 window.player().setMetronome(false);
                 view->ensureVisible(QRectF(350, 145, 45, 40), 20, 20);
                 const auto previewCount = window.player().voiceState().previewNoteOns;
+                if (!returnToEditor->isChecked())
+                    returnToEditor->click();
                 const auto beforeClick = window.player().positionTicks();
                 mouseAt(*view, QPointF(372, 163));
                 check("Editor click selects D4 for correction without seeking or auditioning",

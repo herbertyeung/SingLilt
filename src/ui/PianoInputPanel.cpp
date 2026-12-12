@@ -326,6 +326,8 @@ void PianoInputPanel::audioFailed()
     const auto message = session_.errorString();
     if (state_ == State::Recording || state_ == State::Counting)
         stopRecording();
+    else
+        releaseKeys();
     if (state_ != State::Pending)
         window_.setStatusMessage(message);
     monitor_.stop();

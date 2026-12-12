@@ -22,7 +22,6 @@
   "ui.options.microphone": "麦克风与练习",
   "ui.options.ai": "AI",
   "ui.options.current": "当前乐谱 / 练习",
-  "ui.options.startup_classroom": "启动时打开唱歌课堂",
   "ui.options.course_directory": "课程目录",
   "ui.options.defaults_help": "应用偏好会保存。音频默认值用于新生成的乐谱；已有谱面请在「当前乐谱 / 练习」页修改。",
   "ui.options.gm_help": "留空优先使用随程序的 GeneralUser GS；缺少该库时使用系统 GM/DLS。自选 SF2 路径始终优先，钢琴继续使用 Salamander。",

@@ -35,7 +35,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The executable has no valid p
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'build/releases' }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $edition = if ($IncludeAnalysis) { 'full' } else { 'core' }
-$name = "SingLilt-$version-win-x64-$edition"
+$variant = if ($IncludePiano) { "$edition-piano" } else { $edition }
+$name = "SingLilt-$version-win-x64-$variant"
 $package = Join-Path $output $name
 if (Test-Path -LiteralPath $package) { throw "Package already exists: $package" }
 if ($Zip -and (Test-Path -LiteralPath "$package.zip")) { throw "Archive already exists: $package.zip" }

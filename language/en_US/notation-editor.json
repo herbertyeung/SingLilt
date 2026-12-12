@@ -23,7 +23,7 @@
   "ui.editor.insert_pitch": "Rest inserted as a placeholder. Press a pitch key to replace it.",
   "ui.editor.parenthesis_changed": "Score parenthesis updated. Press the same key again to remove it.",
   "ui.editor.pickup": "Opening Bar Length…",
-  "ui.editor.pickup_prompt": "Length of the opening bar in 1/%1 beats. Enter 0 for a full bar.",
+  "ui.editor.pickup_prompt": "How many 1/%1 notes fit in the opening bar? Enter 0 for a full bar.",
   "ui.editor.half": "Half",
   "ui.editor.quarter": "Quarter",
   "ui.editor.eighth": "Eighth",

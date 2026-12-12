@@ -193,6 +193,7 @@ void checkPrintedPages()
         const double f1 = 2.0 * matches / (expected + detected);
         std::cout << "Synthetic " << group << " pages=10 expected=" << expected << " detected=" << detected
                   << " matched=" << matches << " unflagged=" << unflaggedErrors << " F1=" << f1 << '\n';
+        check(unflaggedErrors == 0, "Incorrect numbered events must be flagged for review");
         check(f1 >= 0.95, "Synthetic numbered notation event F1 fell below 95 percent");
     }
 }
@@ -446,6 +447,18 @@ int main(int argc, char **argv)
                                             *reopenedKey.staffPerformance)
                       .valid(),
               "JPP preserves independently timed key changes and their performed pitches");
+        auto badPickup = scoreToJson(timedProject.score);
+        badPickup.insert("pickupTicks", ticksPerBar(timedProject.score));
+        bool invalidPickup = false;
+        try
+        {
+            scoreFromJson(badPickup);
+        }
+        catch (const std::runtime_error &error)
+        {
+            invalidPickup = error.what() == trText("ui.editor.invalid_structure").toStdString();
+        }
+        check(invalidPickup, "Reject a full bar encoded as a pickup");
         auto duplicateKeyJson = scoreToJson(timedProject.score);
         duplicateKeyJson.insert(
             "keyChanges", QJsonArray{QJsonObject{{"startTick", 480}, {"tonic", 2}, {"sourceNoteIndex", -1}},

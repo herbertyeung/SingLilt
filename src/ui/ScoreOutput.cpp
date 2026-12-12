@@ -38,9 +38,15 @@ ScoreOutput renderScoreOutput(const Project &project)
     else
     {
         std::vector<NumberedMeasureSpan> measures;
+        auto key = score.keyChanges.begin();
+        int tonic = score.tonic;
         for (const auto &measure : score.writtenMeasures)
+        {
+            while (key != score.keyChanges.end() && key->startTick <= measure.startTick)
+                tonic = (key++)->tonic;
             measures.push_back({measure.number, measure.startTick, measure.startTick + measure.durationTicks,
-                                measure.beatsPerBar, measure.beatUnit, score.tonic, score.bpm});
+                                measure.beatsPerBar, measure.beatUnit, tonic, score.bpm});
+        }
         output.image = renderNumberedScore(score, &layout, nullptr, measures.empty() ? nullptr : &measures);
     }
 

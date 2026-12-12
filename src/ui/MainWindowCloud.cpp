@@ -17,11 +17,21 @@
 
 namespace singlilt
 {
+bool MainWindow::cloudWorkspaceAvailable() const
+{
+    return !busy_ && !audioLoading_ && !notePreviewLoading_ && !audioTask_.isRunning() &&
+           !localStaffTask_.isRunning() && localStaffTask_.state() != LocalStaffRecognitionTask::State::Ready;
+}
+
 void MainWindow::confirmCloudRecognition(QImage image, QString path, QString label, RecognitionNotation notation,
                                          bool retryImport)
 {
-    if (cloudTask_.isRunning() || cloudTask_.state() == CloudRecognitionTask::State::Ready ||
-        localStaffTask_.isRunning() || localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready)
+    const auto canStart = [this]
+    {
+        return cloudWorkspaceAvailable() && !cloudTask_.isRunning() &&
+               cloudTask_.state() != CloudRecognitionTask::State::Ready;
+    };
+    if (!canStart())
     {
         if (retryImport)
             showError("ui.error.no_notes");
@@ -63,7 +73,7 @@ void MainWindow::confirmCloudRecognition(QImage image, QString path, QString lab
     confirmation.setText(trText(retryImport ? "ui.cloud.retry" : "ui.cloud.current").arg(name));
     confirmation.setInformativeText(trText("ui.cloud.destination").arg(service));
     confirmation.button(QMessageBox::Yes)->setText(trText("ui.cloud.send"));
-    if (confirmation.exec() == QMessageBox::Yes)
+    if (confirmation.exec() == QMessageBox::Yes && canStart())
         cloudTask_.start(std::move(image), std::move(path), std::move(label), config, notation);
 }
 
@@ -100,8 +110,7 @@ void MainWindow::refreshCloudTaskUi()
     using State = CloudRecognitionTask::State;
     const auto state = cloudTask_.state();
     const bool ready = state == State::Ready;
-    const bool canApply = !busy_ && !audioLoading_ && !localStaffTask_.isRunning() &&
-                          localStaffTask_.state() != LocalStaffRecognitionTask::State::Ready;
+    const bool canApply = cloudWorkspaceAvailable();
     if (cloud_)
         cloud_->setEnabled(canApply && !cloudTask_.isRunning() && !ready);
     if (cloudPreview_)
@@ -141,7 +150,7 @@ void MainWindow::refreshCloudTaskUi()
 void MainWindow::previewCloudResult()
 {
     const auto *result = cloudTask_.result();
-    if (!result || busy_ || audioLoading_)
+    if (!result || !cloudWorkspaceAvailable())
         return;
     if (cloudPreview_)
     {
@@ -181,8 +190,7 @@ void MainWindow::previewCloudResult()
 void MainWindow::applyCloudResult()
 {
     const auto *result = cloudTask_.result();
-    if (!result || busy_ || audioLoading_ || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready)
+    if (!result || !cloudWorkspaceAvailable())
         return;
     // Snapshot before modal confirmations; queued UI events may run while they are open.
     Project candidate{result->score, cloudTask_.image(), result->warnings};
@@ -206,7 +214,7 @@ void MainWindow::applyCloudResult()
     confirmation.setDefaultButton(QMessageBox::No);
     if (confirmation.exec() != QMessageBox::Yes || !confirmDiscard())
         return;
-    if (!cloudTask_.result() || busy_ || audioLoading_)
+    if (!cloudTask_.result() || !cloudWorkspaceAvailable())
         return;
     try
     {

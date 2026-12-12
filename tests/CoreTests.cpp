@@ -159,6 +159,13 @@ void pianoTakeRoundingAndLimits()
               rejected(invalidTime, 120) && rejected(melody, 7),
           "Reject invalid recording inputs");
     check(rejected(tooLong, 120), "Reject recordings that exceed the score's bounds without overflow");
+    score.pickupTicks = 480;
+    const std::uint64_t lastFrame = (std::uint64_t(MaximumEditorBars - 1) * ticksPerBar(score) + 480) * 50;
+    PianoRecordedNote boundary[]{{60, 0, lastFrame}};
+    check(!rejected(boundary, 120), "A take can end exactly at the pickup-adjusted bar limit");
+    boundary[0].endFrame += 6000;
+    check(rejected(boundary, 120), "One extra subdivision after the pickup-adjusted limit is rejected");
+    score.pickupTicks = 0;
     std::vector<PianoRecordedNote> chord;
     for (int pitch = 60; pitch <= 68; ++pitch)
         chord.push_back({pitch, 0, 12000});
@@ -173,6 +180,16 @@ void numberedEditing()
     check(numberedBarCount(score) == 4 && numberedDuration(score) == 0, "Empty bars are not notes");
     Note note;
     note.degree = 3;
+    Score wrapped;
+    wrapped.notes = {note, note};
+    for (auto &n : wrapped.notes)
+    {
+        n.hasImageAnchor = true;
+        n.source.width = 12;
+    }
+    wrapped.notes.back().measure = wrapped.notes.front().measure + 1;
+    wrapped.notes.back().line = wrapped.notes.front().line + 1;
+    check(inferredNumberedPickupTicks(wrapped) == 480, "Pickup survives a line break at the first barline");
     check(appendNumberedNote(score, 2400, note), "Enter a note after an empty measure");
     check(numberedDuration(score) == 2880 && score.notes.size() == 3 && score.notes.front().degree == 0,
           "Skipped input becomes explicit rests");

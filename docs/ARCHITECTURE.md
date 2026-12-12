@@ -23,7 +23,7 @@ The editor and piano dialog use `PianoSession` for live notes and sustain, `Pian
 
 `PianoTranscription` converts a take into voices. The editor inserts them as one undoable change and retains the unquantized take until the next edit. While recording, a draft can include the pending music without replacing the open project. The separate piano dialog creates a new project only after the user accepts the take.
 
-The physical key binding determines the hand before capture. Navigation and number-pad keys play the melody, typing keys play the left hand, and on-screen keys default to the melody. Both hands share the first onset. Chord tones keep their own durations in additional voices grouped with the same hand during preview, editing and export. Takes without hand information retain the original voice allocation.
+The physical key binding determines the hand before capture. Navigation and number-pad keys play the melody, typing keys play the left hand, and on-screen keys default to the melody. Both hands share the recording clock and keep their relative start times. Chord tones keep their own durations in additional voices grouped with the same hand during preview, editing and export. Takes without hand information retain the original voice allocation.
 
 ## Import, persistence and UI
 

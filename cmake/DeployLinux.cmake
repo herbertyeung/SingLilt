@@ -14,6 +14,15 @@ set_target_properties(SingLilt PROPERTIES
     INSTALL_RPATH "$ORIGIN/qt/lib"
     INSTALL_RPATH_USE_LINK_PATH FALSE)
 install(TARGETS SingLilt RUNTIME DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt")
+if(SINGLILT_PIANO_NATIVE_ROOT)
+    set(piano_install_dir "${CMAKE_INSTALL_LIBDIR}/singlilt/piano")
+    install(FILES "${piano_sdk}/dist/${piano_library}" "${piano_sdk}/dist/data/instruments.htbank"
+            DESTINATION "${piano_install_dir}")
+    install(DIRECTORY "${piano_sdk}/dist/data/licenses" DESTINATION "${piano_install_dir}")
+    if(SINGLILT_PIANO_NATIVE_LICENSE)
+        install(FILES "${SINGLILT_PIANO_NATIVE_LICENSE}" DESTINATION "${piano_install_dir}" RENAME DLL-LICENSE.txt)
+    endif()
+endif()
 qt6_generate_deploy_script(TARGET SingLilt OUTPUT_SCRIPT linux_deploy_script
     CONTENT "
 set(app_dir \"${CMAKE_INSTALL_LIBDIR}/singlilt\")

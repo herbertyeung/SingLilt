@@ -172,7 +172,8 @@ NumberedComposition transcribePianoTake(std::span<const PianoRecordedNote> notes
         if (note.midi < 0 || note.midi > 127 || note.endFrame < note.startFrame)
             throw std::invalid_argument("ui.editor.piano_invalid_take");
     const auto firstFrame = std::ranges::min_element(ordered, {}, &PianoRecordedNote::startFrame)->startFrame;
-    const std::int64_t tickLimit = std::int64_t(barTicks) * MaximumEditorBars;
+    const int pickup = numberedPickupTicks(metadata);
+    const auto tickLimit = std::int64_t(MaximumEditorBars - 1) * barTicks + (pickup ? pickup : barTicks);
     const double framesPerGrid = CaptureSampleRate * 60.0 * gridTicks / (metadata.bpm * TicksPerQuarter);
     const auto quantize = [gridTicks, tickLimit, framesPerGrid](std::uint64_t frames)
     {
@@ -245,8 +246,9 @@ NumberedComposition transcribePianoTake(std::span<const PianoRecordedNote> notes
         rest.degree = 0;
         for (const auto &note : lane.notes)
         {
-            writeSpan(voice, rest, tick, note.startTick, barTicks, totalNotes);
-            writeSpan(voice, spellPianoPitch(note.midi, metadata.tonic), tick, note.endTick, barTicks, totalNotes);
+            writeSpan(voice, rest, tick, note.startTick, barTicks, totalNotes, pickup);
+            writeSpan(voice, spellPianoPitch(note.midi, metadata.tonic), tick, note.endTick, barTicks, totalNotes,
+                      pickup);
             if (held && note.held)
                 held->push_back({voiceId, note.startTick, note.endTick, note.midi});
         }

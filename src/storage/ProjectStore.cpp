@@ -545,6 +545,7 @@ Score scoreFromJson(const QJsonObject &o, bool deferTimelineValidation)
                 s.bpm <= MaximumScoreBpm,
             "messages.storage.invalid_key_tempo");
     require(ticksPerBar(s) > 0, "messages.storage.invalid_meter");
+    require(s.pickupTicks < ticksPerBar(s), "ui.editor.invalid_structure");
     if (deferTimelineValidation ||
         (s.notes.empty() && s.repeats.empty() && s.writtenMeasures.empty() && s.keyChanges.empty()))
         return s;

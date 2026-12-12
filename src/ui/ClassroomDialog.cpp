@@ -478,6 +478,7 @@ void ClassroomDialog::startRecording()
     try
     {
         stopActivity();
+        live_->clear();
         exerciseScore_ = earMode() ? questionScore(false) : currentLessonScore();
         exerciseTimeline_ = buildTimeline(exerciseScore_);
         targets_ = expectedSingingTones(buildTimeline(exerciseScore_, earMode() ? 0 : transpose_->value()),
@@ -508,7 +509,6 @@ void ClassroomDialog::startRecording()
         results_->setRowCount(0);
         lastResult_.reset();
         summary_->clear();
-        live_->clear();
         curve_->setFrames(targets_, {}, !earMode());
         setBusy(true);
         status_->setText(trText("ui.classroom.countdown").arg(4));
