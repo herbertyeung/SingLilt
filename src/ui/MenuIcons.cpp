@@ -84,6 +84,16 @@ void drawGlyph(QPainter &painter, MenuIcon icon)
         document(painter);
         note(painter, 9, 10);
         break;
+    case MenuIcon::Import:
+        painter.drawPolyline(QPolygonF{{4, 15}, {4, 20}, {20, 20}, {20, 15}});
+        painter.drawLine(12, 3, 12, 15);
+        painter.drawPolyline(QPolygonF{{8, 11}, {12, 15}, {16, 11}});
+        break;
+    case MenuIcon::Restore:
+        painter.drawArc(QRectF(4, 4, 16, 16), -155 * 16, 285 * 16);
+        painter.drawPolyline(QPolygonF{{4, 5}, {4, 11}, {10, 11}});
+        painter.drawPolyline(QPolygonF{{12, 8}, {12, 13}, {15, 15}});
+        break;
     case MenuIcon::Paste:
         painter.drawRoundedRect(QRectF(5, 5, 14, 16), 2, 2);
         painter.drawRoundedRect(QRectF(9, 3, 6, 4), 1, 1);
@@ -175,6 +185,14 @@ void drawGlyph(QPainter &painter, MenuIcon icon)
         for (int x : {7, 13})
             painter.drawRect(QRectF(x, 5, 3, 8));
         break;
+    case MenuIcon::Keyboard:
+        painter.drawRoundedRect(QRectF(3, 5, 18, 15), 1, 1);
+        for (int x : {9, 15})
+        {
+            painter.drawLine(x, 12, x, 20);
+            painter.drawRect(QRectF(x - 1.5, 5, 3, 7));
+        }
+        break;
     case MenuIcon::Samples:
         painter.drawRoundedRect(QRectF(3, 3, 7, 7), 1, 1);
         painter.drawRoundedRect(QRectF(14, 3, 7, 7), 1, 1);
@@ -189,6 +207,19 @@ void drawGlyph(QPainter &painter, MenuIcon icon)
         painter.drawLine(9, 11, 16, 11);
         painter.drawLine(9, 15, 16, 15);
         painter.drawLine(9, 18, 13, 18);
+        break;
+    case MenuIcon::NumberedNotation:
+        painter.drawPolyline(QPolygonF{{4, 10}, {7, 7}, {7, 17}});
+        painter.drawLine(4, 17, 10, 17);
+        painter.drawLine(12, 6, 12, 18);
+        painter.drawPolyline(QPolygonF{{15, 8}, {20, 8}, {20, 12}, {15, 16}, {21, 16}});
+        break;
+    case MenuIcon::StaffNotation:
+        for (int y : {5, 8, 11, 14, 17})
+            painter.drawLine(3, y, 21, y);
+        painter.setBrush(painter.pen().color());
+        painter.drawEllipse(QRectF(8, 11, 5, 3));
+        painter.drawLine(13, 12, 13, 5);
         break;
     case MenuIcon::Recognize:
         painter.drawPolyline(QPolygonF{{3, 9}, {3, 3}, {9, 3}});
@@ -215,6 +246,12 @@ void drawGlyph(QPainter &painter, MenuIcon icon)
         painter.drawArc(QRectF(6, 8, 12, 10), 180 * 16, 180 * 16);
         painter.drawLine(12, 18, 12, 21);
         painter.drawLine(8, 21, 16, 21);
+        break;
+    case MenuIcon::Print:
+        painter.drawPolyline(QPolygonF{{7, 8}, {7, 3}, {17, 3}, {17, 8}});
+        painter.drawRoundedRect(QRectF(3, 8, 18, 10), 2, 2);
+        painter.drawPolyline(QPolygonF{{7, 18}, {7, 14}, {17, 14}, {17, 21}, {7, 21}, {7, 18}});
+        painter.drawPoint(17, 11);
         break;
     case MenuIcon::Stop:
         painter.drawRoundedRect(QRectF(5, 5, 14, 14), 1, 1);

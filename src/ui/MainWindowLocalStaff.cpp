@@ -190,6 +190,7 @@ void MainWindow::applyLocalStaffResult()
     try
     {
         setProject(std::move(candidate), true);
+        setCorrectionMode(true);
     }
     catch (const std::exception &error)
     {

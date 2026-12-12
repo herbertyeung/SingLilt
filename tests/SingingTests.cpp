@@ -43,6 +43,55 @@ std::vector<singlilt::PitchObservation> frames(double start, double end, double 
                                 confidence, 0.1, false});
     return observations;
 }
+
+void checkLiveSingingTiming()
+{
+    using namespace singlilt;
+    const std::vector<ExpectedTone> targets{{0, 0.0, 0.5, 60}, {1, 0.5, 1.0, 62}};
+    const auto c4 = detectSingingPitch(tone(261.625565, 48000), 48000);
+    const auto d4 = detectSingingPitch(tone(293.664768, 48000), 48000);
+    std::vector<PitchObservation> observations;
+    for (int frame = 0; frame < 50; ++frame)
+    {
+        auto observation = frame < 25 ? c4 : d4;
+        observation.seconds = frame / 50.0;
+        observations.push_back(observation);
+    }
+    const auto final = assessSinging(targets, observations);
+    check(final.pitchPercent > 99.9, "The C4 to D4 recording matches the reference");
+    for (int latencyMs : {0, 80, 200})
+    {
+        // An 86 ms analysis window reaches the UI at least 43 ms after its centre.
+        const double delay = (43 + latencyMs) / 1000.0;
+        for (const auto &frame : observations)
+        {
+            const auto live = assessLiveSinging(targets, frame.seconds + delay, frame);
+            const auto &graded = final.tones[frame.seconds < 0.5 ? 0 : 1];
+            check(live.verdict == graded.verdict && std::abs(live.cents - graded.cents) < 0.01,
+                  "Delayed live feedback matches the recorded pitch on both sides of the note change");
+        }
+        const auto crossing = assessLiveSinging(targets, 0.48 + delay, observations[24]);
+        check(crossing.playbackSourceNoteIndex == 1 && crossing.verdict == SingingVerdict::Accurate,
+              "The cursor reaches D4 while the last observed C4 is still in tune");
+    }
+    auto frame = c4;
+    frame.seconds = 0.5;
+    check(assessLiveSinging(targets, 0.6, frame).verdict == SingingVerdict::Low,
+          "A sustained C4 at the D4 boundary is flat");
+    frame.clipped = true;
+    check(assessLiveSinging(targets, 0.6, frame).verdict == SingingVerdict::Uncertain,
+          "Clipped input has no reliable live pitch");
+    frame = c4;
+    const std::vector<ExpectedTone> withRest{{0, 0.0, 0.4, 60}, {2, 0.5, 1.0, 62}};
+    frame.seconds = 0.48;
+    const auto rest = assessLiveSinging(withRest, 0.6, frame);
+    check(!rest.verdict && rest.playbackSourceNoteIndex == 2,
+          "A delayed frame from a rest is not graded against the next note");
+    frame.seconds = -0.02;
+    check(!assessLiveSinging(targets, 0.1, frame).verdict, "Countdown audio has no pitch target");
+    frame.seconds = 1.0;
+    check(!assessLiveSinging(targets, 1.1, frame).verdict, "Release tail audio has no pitch target");
+}
 } // namespace
 
 void singingPitchTests()
@@ -85,6 +134,7 @@ void singingPitchTests()
 void singingAssessmentTests()
 {
     using namespace singlilt;
+    checkLiveSingingTiming();
     const std::vector<ExpectedTone> targets{{0, 0.0, 1.0, 69}};
     auto result = assessSinging(targets, frames(0.0, 1.0, 69.0));
     check(result.reliable && result.pitchPercent > 99.9 && result.rhythmPercent == 100.0,

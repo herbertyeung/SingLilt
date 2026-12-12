@@ -1,8 +1,10 @@
 #include "audio/OriginalAudioPlayer.h"
 #include "audio/QtAudioDecode.h"
+#include "i18n/LanguageManager.h"
 #include <QApplication>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
@@ -58,28 +60,28 @@ int main(int argc, char **argv)
     check(std::abs(duration - 1) < 0.02);
     check(std::abs(int(samples.size()) - 8000) < 10);
     check(*std::max_element(samples.begin(), samples.end()) > 0.2);
+    const auto expectFailure = [&](const QString &source, double start, const char *key)
+    {
+        try
+        {
+            singlilt::decodeMonoAudio(source, 16000, start, start + 1, duration, cancellation);
+        }
+        catch (const std::runtime_error &error)
+        {
+            check(error.what() == singlilt::trText(key).toStdString());
+            return;
+        }
+        throw std::runtime_error("Expected audio decode failure");
+    };
+    expectFailure(path, duration, "messages.audio_transcription.invalid_selection");
     cancellation->store(true);
-    bool failed = false;
-    try
-    {
-        singlilt::decodeMonoAudio(path, 16000, 0, 1, duration, cancellation);
-    }
-    catch (...)
-    {
-        failed = true;
-    }
-    check(failed);
+    expectFailure(path, 0, "messages.audio_transcription.cancelled");
     cancellation->store(false);
-    failed = false;
-    try
-    {
-        singlilt::decodeMonoAudio(tmp.filePath("missing.wav"), 16000, 0, 1, duration, cancellation);
-    }
-    catch (...)
-    {
-        failed = true;
-    }
-    check(failed);
+    // This callback runs inside the decoder event loop, after the entry guard.
+    QTimer::singleShot(0, &app, [cancellation] { cancellation->store(true); });
+    expectFailure(path, 0, "messages.audio_transcription.cancelled");
+    cancellation->store(false);
+    expectFailure(tmp.filePath("missing.wav"), 0, "messages.audio_transcription.decode_failed");
     singlilt::OriginalAudioPlayer player;
     check(!player.open(tmp.filePath("missing.wav")));
     check(!player.setSpeed(NAN));

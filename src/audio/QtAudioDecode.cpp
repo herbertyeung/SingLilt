@@ -38,6 +38,11 @@ std::vector<float> decodeMonoAudio(const QString &path, int sampleRate, double s
     QObject::connect(&decoder, &QAudioDecoder::bufferReady, &loop,
                      [&]
                      {
+                         if (cancel && cancel->load())
+                         {
+                             loop.quit();
+                             return;
+                         }
                          auto buffer = decoder.read();
                          if (!buffer.isValid())
                              return;
@@ -49,9 +54,9 @@ std::vector<float> decodeMonoAudio(const QString &path, int sampleRate, double s
                              loop.quit();
                              return;
                          }
-                         auto first = buffer.startTime() < 0
-                                          ? frameEnd
-                                          : qint64(std::llround(buffer.startTime() * sampleRate / 1e6));
+                         const auto first = buffer.startTime() < 0
+                                                ? frameEnd
+                                                : qint64(std::llround(buffer.startTime() * sampleRate / 1e6));
                          frameEnd = std::max(frameEnd, first + buffer.frameCount());
                          if (frameEnd > qint64(sampleRate) * 1200)
                          {
@@ -65,7 +70,12 @@ std::vector<float> decodeMonoAudio(const QString &path, int sampleRate, double s
                          if (to > from)
                          {
                              auto data = buffer.constData<float>();
-                             samples.insert(samples.end(), data + from, data + to);
+                             const auto offset = first + from - qint64(std::llround(start * sampleRate));
+                             if (offset > qint64(samples.size()))
+                                 samples.resize(std::size_t(offset), 0.0f);
+                             const auto skip = qint64(samples.size()) - offset;
+                             if (from + skip < to)
+                                 samples.insert(samples.end(), data + from + skip, data + to);
                          }
                      });
     QObject::connect(&decoder, &QAudioDecoder::finished, &loop,
@@ -99,12 +109,19 @@ std::vector<float> decodeMonoAudio(const QString &path, int sampleRate, double s
     deadline.start(120000);
     poll.start(50);
     decoder.start();
-    loop.exec();
+    if (!finished && error.isEmpty() && !(cancel && cancel->load()))
+        loop.exec();
     decoder.stop();
+    if (cancel && cancel->load())
+        fail("messages.audio_transcription.cancelled");
     if (!error.isEmpty())
         throw std::runtime_error(error.toStdString());
     duration = double(frameEnd) / sampleRate;
-    if (!finished || samples.empty() || duration <= start)
+    if (!finished || frameEnd == 0)
+        fail("messages.audio_transcription.decode_failed");
+    if (duration <= start)
+        fail("messages.audio_transcription.invalid_selection");
+    if (samples.empty())
         fail("messages.audio_transcription.decode_failed");
     return samples;
 }

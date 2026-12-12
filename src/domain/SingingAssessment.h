@@ -7,6 +7,7 @@
 
 #include "Timeline.h"
 #include "audio/PitchDetector.h"
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -52,7 +53,18 @@ struct SingingResult
     bool reliable = false;
 };
 
+struct LiveSingingFeedback
+{
+    std::optional<std::size_t> playbackSourceNoteIndex;
+    // A rest has no pitch verdict. An unreliable observation on a note is Uncertain.
+    std::optional<SingingVerdict> verdict;
+    double cents = 0.0;
+};
+
 std::vector<ExpectedTone> expectedSingingTones(const Timeline &timeline, double speed = 1.0);
+LiveSingingFeedback assessLiveSinging(std::span<const ExpectedTone> targets, double playbackSeconds,
+                                      const PitchObservation &observation, double centsTolerance = 50.0,
+                                      double minimumConfidence = 0.85);
 SingingResult assessSinging(std::span<const ExpectedTone> targets, std::span<const PitchObservation> observations,
                             double centsTolerance = 50.0, double minimumConfidence = 0.85,
                             double timingTolerance = 0.18);

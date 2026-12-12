@@ -45,7 +45,8 @@ def main():
 
         run(["--language", "FR-fr", "--version"])
         run(["--language", "fr", "--catalog-check", "--report", str(output / "catalog.json")])
-        run(["--language", "fr_FR", "--language-pack-check", "--audio-backend", "system",
+        backend = "sampled" if sys.platform == "darwin" else "system"
+        run(["--language", "fr_FR", "--language-pack-check", "--audio-backend", backend,
              "--report", str(output / "ui.json")])
         report = json.loads((output / "ui.json").read_text(encoding="utf-8"))
         if not report["passed"] or report["language"] != "fr_FR" or report["menuTitle"] != "Fichier (fixture)":

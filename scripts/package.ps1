@@ -10,6 +10,7 @@ param(
     [string]$SourceExecutable = '',
     [string]$SampleProject = '',
     [switch]$IncludeAnalysis,
+    [switch]$IncludePiano,
     [switch]$Zip
 )
 $ErrorActionPreference = 'Stop'
@@ -21,12 +22,21 @@ if (-not ([IO.Path]::GetFullPath($executable).StartsWith([IO.Path]::GetFullPath(
     throw 'The package executable must belong to the selected Release runtime.'
 }
 if (-not (Test-Path -LiteralPath $executable)) { throw 'Build the application before packaging.' }
+if ($IncludePiano) {
+    foreach ($required in 'Qt6Multimedia.dll', 'multimedia/windowsmediaplugin.dll', 'piano/htpiano.dll',
+                          'piano/instruments.htbank', 'piano/DLL-LICENSE.txt', 'piano/licenses/BANK-NOTICE.txt') {
+        if (-not (Test-Path -LiteralPath (Join-Path $runtime $required) -PathType Leaf)) {
+            throw "Piano runtime deployment is incomplete: $required"
+        }
+    }
+}
 $version = (Get-Item -LiteralPath $executable).VersionInfo.ProductVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The executable has no valid product version.' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'build/releases' }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $edition = if ($IncludeAnalysis) { 'full' } else { 'core' }
-$name = "SingLilt-$version-win-x64-$edition"
+$variant = if ($IncludePiano) { "$edition-piano" } else { $edition }
+$name = "SingLilt-$version-win-x64-$variant"
 $package = Join-Path $output $name
 if (Test-Path -LiteralPath $package) { throw "Package already exists: $package" }
 if ($Zip -and (Test-Path -LiteralPath "$package.zip")) { throw "Archive already exists: $package.zip" }
@@ -71,11 +81,12 @@ if (-not $MsvcRuntimeDirectory) {
 $crtFiles = @('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
               'vcruntime140.dll', 'vcruntime140_1.dll')
 foreach ($file in $crtFiles) { Copy-PackageFile (Join-Path $MsvcRuntimeDirectory $file) $file }
-foreach ($folder in 'platforms', 'imageformats', 'styles', 'tls', 'networkinformation', 'generic') {
+foreach ($folder in 'platforms', 'imageformats', 'styles', 'tls', 'networkinformation', 'generic', 'multimedia') {
     $source = Join-Path $runtime $folder
     if (Test-Path -LiteralPath $source) { Copy-PackageDirectory $source $folder }
 }
-foreach ($required in (@('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.dll',
+if ($IncludePiano) { Copy-PackageDirectory (Join-Path $runtime 'piano') 'piano' }
+foreach ($required in (@('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.dll', 'Qt6PrintSupport.dll',
                         'libfluidsynth-3.dll', 'SDL3.dll', 'sndfile.dll', 'platforms/qwindows.dll') + $crtFiles)) {
     if (-not (Test-Path -LiteralPath (Join-Path $staging $required))) { throw "Runtime deployment is incomplete: $required" }
 }
@@ -132,6 +143,7 @@ $manifest = [ordered]@{
     edition = $edition
     executable = 'SingLilt.exe'
     analysisIncluded = [bool]$IncludeAnalysis
+    pianoIncluded = [bool]$IncludePiano
     totalBytes = $totalBytes
     files = $files
 }

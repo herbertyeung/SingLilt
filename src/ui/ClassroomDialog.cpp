@@ -51,6 +51,7 @@ ClassroomDialog::ClassroomDialog(LanguageManager &languages, AudioBackend backen
     preferences_ = loadAppSettings();
     createUi();
     player_.setAudioBackend(backend);
+    player_.setOutputBoost(preferences_.outputBoost);
     try
     {
         history_.load();
@@ -477,6 +478,7 @@ void ClassroomDialog::startRecording()
     try
     {
         stopActivity();
+        live_->clear();
         exerciseScore_ = earMode() ? questionScore(false) : currentLessonScore();
         exerciseTimeline_ = buildTimeline(exerciseScore_);
         targets_ = expectedSingingTones(buildTimeline(exerciseScore_, earMode() ? 0 : transpose_->value()),
@@ -501,9 +503,10 @@ void ClassroomDialog::startRecording()
         }
         recording_ = true;
         startedGuide_ = false;
-        recordStart_ = MicrophoneCapture::clockSeconds() + 4.0 * 60.0 / exerciseScore_.bpm / speed_->value();
+        const double recordStart =
+            MicrophoneCapture::clockSeconds() + 4.0 * 60.0 / exerciseScore_.bpm / speed_->value();
         // Retain a release tail so late endings are measurable rather than truncated.
-        session_.record(selectedDevice(), recordStart_, duration + 1.0, latency_->value() / 1000.0);
+        session_.record(selectedDevice(), recordStart, duration + 1.0, latency_->value() / 1000.0);
         results_->setRowCount(0);
         lastResult_.reset();
         summary_->clear();
@@ -584,7 +587,9 @@ void ClassroomDialog::tick()
         }
         return;
     }
-    const double elapsed = snapshot.clockSeconds - recordStart_;
+    if (snapshot.state == PracticeSession::State::Starting)
+        return;
+    const double elapsed = snapshot.clockSeconds - snapshot.recordStartSeconds;
     if (elapsed < 0.0)
     {
         const double beat = 60.0 / exerciseScore_.bpm / speed_->value();
@@ -604,25 +609,24 @@ void ClassroomDialog::tick()
         status_->setText(trText("ui.classroom.recording"));
     }
     curve_->setFrames(targets_, snapshot.observations, !earMode() || answered_);
-    const auto target = std::find_if(targets_.begin(), targets_.end(), [&](const auto &tone)
-                                     { return elapsed >= tone.startSeconds && elapsed < tone.endSeconds; });
-    if (!earMode() && target != targets_.end())
-    {
-        if (target->sourceNoteIndex < sourceMap_.size())
-            scoreView_->setCurrent(static_cast<int>(sourceMap_[target->sourceNoteIndex]), true);
-        if (snapshot.latest.confidence >= 0.85 && snapshot.latest.midiPitch >= 0 && !snapshot.latest.clipped)
-        {
-            const double cents = (snapshot.latest.midiPitch - target->midiPitch) * 100.0;
-            const char *key = std::abs(cents) <= tolerance_->value() ? "ui.singing.accurate"
-                              : cents > 0                            ? "ui.singing.high"
-                                                                     : "ui.singing.low";
-            live_->setText(trText("ui.classroom.live").arg(trText(key)).arg(cents, 0, 'f', 0));
-        }
-        else
-            live_->setText(trText("ui.singing.uncertain"));
-    }
+    if (earMode())
+        live_->setText(trText("ui.classroom.hidden_live"));
     else
-        live_->setText(trText(earMode() ? "ui.classroom.hidden_live" : "ui.transport.rest"));
+    {
+        const auto feedback = assessLiveSinging(targets_, elapsed, snapshot.latest, tolerance_->value());
+        if (feedback.playbackSourceNoteIndex && *feedback.playbackSourceNoteIndex < sourceMap_.size())
+            scoreView_->setCurrent(static_cast<int>(sourceMap_[*feedback.playbackSourceNoteIndex]), true);
+        if (snapshot.observations.empty())
+            live_->clear();
+        else if (!feedback.verdict)
+            live_->setText(trText("ui.transport.rest"));
+        else if (*feedback.verdict == SingingVerdict::Uncertain)
+            live_->setText(trText("ui.singing.uncertain"));
+        else
+            live_->setText(trText("ui.classroom.live")
+                               .arg(trText(singingVerdictKey(*feedback.verdict)))
+                               .arg(feedback.cents, 0, 'f', 0));
+    }
     if (snapshot.state == PracticeSession::State::Finished)
         finishRecording();
 }

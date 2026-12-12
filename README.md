@@ -11,6 +11,7 @@ SingLilt is a desktop app for Windows, Ubuntu and macOS that helps you play scor
 ### Features
 
 - Read numbered notation and staff notation from images, or import MusicXML. Compare the result with the source image, browse multiple pages, and correct notes.
+- Play the on-screen piano with the number pad, typing keys or mouse. Watch the numbered score take shape as you play, then insert the take at the cursor or create a new score.
 - Play back score parts with a sampled piano and 128 General MIDI instruments. Adjust tempo and transposition for practice.
 - Repeat phrases, follow lyrics, work through singing lessons, and get microphone-based practice feedback.
 - Save JPP projects, recover autosaved work, and export synthesized practice audio as WAV.
@@ -76,6 +77,7 @@ SingLilt 把简谱、五线谱图片、MusicXML 和音频整理成可反复练�
 ### 功能
 
 - 图片识谱与 MusicXML 导入，支持原图对照、多页浏览和音符校正。
+- 用数字小键盘、电脑主键区或鼠标弹琴，边弹边看简谱。可从光标处插入整段演奏，也可以另建一份乐谱。
 - 完整声部播放、钢琴采样音源、128 个 GM 乐器、速度与移调控制。
 - 分句循环、歌词显示、基础唱歌课程和麦克风练习反馈。
 - JPP 工程保存与自动恢复，WAV 音频导出。

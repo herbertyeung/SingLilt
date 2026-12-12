@@ -6,6 +6,7 @@
 #include "SmokeRunner.h"
 #include "storage/ProjectStore.h"
 #include "ui/MainWindow.h"
+#include "ui/PracticeScore.h"
 #include "ui/ScoreView.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -44,6 +45,8 @@ void finish(QApplication &app, const QCommandLineParser &args, QJsonObject &repo
 } // namespace
 void runGuiSmoke(MainWindow &window, const QCommandLineParser &args, QApplication &app)
 {
+    if (args.positionalArguments().isEmpty())
+        window.setProject(makePracticeScore());
     auto report = std::make_shared<QJsonObject>();
     auto stage = std::make_shared<int>(0);
     auto loadingTimer = std::make_shared<QElapsedTimer>();

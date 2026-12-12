@@ -10,6 +10,15 @@
 
 namespace singlilt
 {
+namespace
+{
+bool reliablePitch(const PitchObservation &frame, double minimumConfidence)
+{
+    return !frame.clipped && std::isfinite(frame.midiPitch) && frame.midiPitch >= 0.0 &&
+           frame.confidence >= minimumConfidence;
+}
+} // namespace
+
 std::vector<ExpectedTone> expectedSingingTones(const Timeline &timeline, double speed)
 {
     if (!timeline.valid() || !std::isfinite(speed) || speed < 0.25 || speed > 2.0)
@@ -28,6 +37,37 @@ std::vector<ExpectedTone> expectedSingingTones(const Timeline &timeline, double 
             tones.push_back({event.sourceNoteIndex, start, end, event.midiPitch});
     }
     return tones;
+}
+
+LiveSingingFeedback assessLiveSinging(std::span<const ExpectedTone> targets, double playbackSeconds,
+                                      const PitchObservation &observation, double centsTolerance,
+                                      double minimumConfidence)
+{
+    const auto toneAt = [targets](double seconds)
+    {
+        return std::find_if(targets.begin(), targets.end(), [seconds](const ExpectedTone &tone)
+                            { return seconds >= tone.startSeconds && seconds < tone.endSeconds; });
+    };
+    LiveSingingFeedback feedback;
+    const auto playing = toneAt(playbackSeconds);
+    if (playing != targets.end())
+        feedback.playbackSourceNoteIndex = playing->sourceNoteIndex;
+
+    // The capture timestamp already accounts for the analysis window and microphone latency.
+    const auto target = toneAt(observation.seconds);
+    if (target == targets.end())
+        return feedback;
+    if (!reliablePitch(observation, minimumConfidence))
+    {
+        feedback.verdict = SingingVerdict::Uncertain;
+        return feedback;
+    }
+    feedback.cents = (observation.midiPitch - target->midiPitch) * 100.0;
+    if (std::abs(feedback.cents) <= centsTolerance)
+        feedback.verdict = SingingVerdict::Accurate;
+    else
+        feedback.verdict = feedback.cents > 0.0 ? SingingVerdict::High : SingingVerdict::Low;
+    return feedback;
 }
 
 const char *singingVerdictKey(SingingVerdict verdict)
@@ -108,7 +148,7 @@ SingingResult assessSinging(std::span<const ExpectedTone> targets, std::span<con
             const double overlap = std::max(0.0, std::min(end, stableEnd) - std::max(frame.seconds, stableStart));
             if (frame.rms >= 0.008)
                 energetic += overlap;
-            if (frame.midiPitch < 0.0 || frame.confidence < minimumConfidence || frame.clipped)
+            if (!reliablePitch(frame, minimumConfidence))
                 continue;
             const double cents = (frame.midiPitch - target.midiPitch) * 100.0;
             if (overlap > 0.0)

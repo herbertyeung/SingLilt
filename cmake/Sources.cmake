@@ -4,6 +4,11 @@
 # SPDX-License-Identifier: MIT
 
 set(CORE_FILES
+    src/domain/NumberedComposition.h src/domain/NumberedComposition.cpp src/domain/NumberedScoreStructure.cpp
+    src/application/NumberedCompositionEditing.h src/application/NumberedCompositionEditing.cpp
+    src/application/PianoTranscription.h src/application/PianoTranscription.cpp
+    src/domain/NumberedEditing.h src/domain/NumberedEditing.cpp
+    src/audio/OutputLevel.h src/audio/OutputLevel.cpp
     src/audio/PitchDetector.h src/audio/PitchDetector.cpp
     src/domain/Accompaniment.h src/domain/Accompaniment.cpp
     src/domain/AccompanimentTimeline.h src/domain/AccompanimentTimeline.cpp
@@ -19,6 +24,8 @@ set(CORE_FILES
 
 set(NUMBERED_RECOGNITION_FILES
     src/platform/RuntimePaths.h src/platform/RuntimePaths.cpp
+    src/ui/NotationRenderer.h src/ui/NotationRenderer.cpp
+    src/storage/NumberedCompositionStore.h src/storage/NumberedCompositionStore.cpp
     src/recognition/LocalRecognizer.h src/recognition/LocalRecognizer.cpp
     src/recognition/CloudRecognizer.h src/recognition/CloudRecognizer.cpp
     src/i18n/LanguageManager.h src/i18n/LanguageManager.cpp
@@ -29,6 +36,23 @@ set(NUMBERED_RECOGNITION_FILES
 )
 
 set(APP_FILES
+    src/diagnostics/NumberedRhythmCheck.h src/diagnostics/NumberedRhythmCheck.cpp
+    src/diagnostics/NumberedReviewCheck.h src/diagnostics/NumberedReviewCheck.cpp
+    src/ui/NumberedVoicePanel.h src/ui/NumberedVoicePanel.cpp
+    src/ui/NumberedCompositionRenderer.cpp src/ui/MainWindowComposition.cpp src/ui/MainWindowNumberedStructure.cpp
+    src/ui/WorkspaceHeader.h src/ui/WorkspaceHeader.cpp
+    src/diagnostics/NumberedEditorCheck.h src/diagnostics/NumberedEditorCheck.cpp
+    src/ui/NumberedEditorToolbar.h src/ui/NumberedEditorToolbar.cpp
+    src/ui/ScorePropertiesPanel.h src/ui/ScorePropertiesPanel.cpp
+    src/ui/NewScoreDialog.h src/ui/NewScoreDialog.cpp
+    src/ui/PianoKeyboard.h src/ui/PianoKeyboard.cpp
+    src/ui/PianoBeatClock.h src/ui/PianoBeatClock.cpp
+    src/ui/PianoInputPanel.h src/ui/PianoInputPanel.cpp
+    src/ui/PianoTakeView.h src/ui/PianoTakeView.cpp
+    src/ui/PianoPerformanceDialog.h src/ui/PianoPerformanceDialog.cpp
+    src/ui/ScoreOutput.h src/ui/ScoreOutput.cpp
+    src/audio/PianoSession.h src/audio/PianoSession.cpp
+    src/ui/MainWindowNumberedEditor.cpp
     ${NUMBERED_RECOGNITION_FILES}
     src/recognition/PlatformOcr.cpp
     src/diagnostics/ThemeCheck.h src/diagnostics/ThemeCheck.cpp
@@ -130,7 +154,6 @@ set(APP_FILES
     src/ui/MainWindowProject.cpp
     src/ui/MainWindowStaff.cpp
     src/ui/MenuIcons.h src/ui/MenuIcons.cpp
-    src/ui/NotationRenderer.h src/ui/NotationRenderer.cpp
     src/ui/OptionsDialog.h src/ui/OptionsDialog.cpp
     src/ui/PitchCurve.h src/ui/PitchCurve.cpp
     src/ui/PracticeScore.h src/ui/PracticeScore.cpp

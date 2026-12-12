@@ -104,7 +104,8 @@ void runMenuIconsCheck(MainWindow &window, LanguageManager &languages, const QCo
                             verifyMenu(*menu, "main " + locale);
                             capture(*menu, locale + '-' + menu->objectName());
                         }
-                    for (const auto *name : {"practiceMenu", "sampleScoresMenu", "recentProjectsMenu"})
+                    for (const auto *name :
+                         {"practiceMenu", "sampleScoresMenu", "recentProjectsMenu", "importMenu", "exportMenu"})
                     {
                         auto *menu = window.findChild<QMenu *>(name);
                         if (!menu)
@@ -132,11 +133,22 @@ void runMenuIconsCheck(MainWindow &window, LanguageManager &languages, const QCo
                 const auto *save = window.findChild<QAction *>("menuSave");
                 const auto *open = window.findChild<QAction *>("menuOpenProject");
                 const auto *undo = window.findChild<QAction *>("menuUndo");
+                const auto belongsTo = [&](const char *action, const char *menu)
+                {
+                    const auto *group = window.findChild<QMenu *>(menu);
+                    auto *item = window.findChild<QAction *>(action);
+                    return group && item && group->actions().contains(item);
+                };
+                check(
+                    "Commands are grouped by task",
+                    belongsTo("menuOpenProject", "fileMenu") && belongsTo("menuImportStaffImage", "importMenu") &&
+                        belongsTo("menuPianoPerformance", "editMenu") && belongsTo("menuFit", "viewMenu") &&
+                        belongsTo("menuPracticeMode", "practiceMenuBar") && belongsTo("menuRecognize", "aiMenu"));
                 check("File shortcuts unchanged", save && save->shortcut() == QKeySequence::Save && open &&
                                                       open->shortcut() == QKeySequence::Open);
                 check("Undo shortcut and disabled state unchanged",
                       undo && undo->shortcut() == QKeySequence::Undo && !undo->isEnabled());
-                for (int glyph = 0; glyph <= static_cast<int>(MenuIcon::Replay); ++glyph)
+                for (int glyph = 0; glyph <= static_cast<int>(MenuIcon::Print); ++glyph)
                 {
                     const QIcon icon = menuIcon(static_cast<MenuIcon>(glyph));
                     for (int size : {16, 24})

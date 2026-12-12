@@ -52,3 +52,16 @@ Two legacy recognition regressions use a private score image. They are registere
 ## Formatting
 
 Run `clang-format -i` on the C++ files you changed. The repository uses Allman braces and four-space indentation. No broad formatting commit is needed for a small fix.
+
+## Optional PianoNative output
+
+Both the editor keyboard and the piano dialog support live recording in a standard build using the sampled piano. Enabling PianoNative switches both input surfaces to its audio and capture engine. Score playback keeps its own instrument selection. Standard builds do not download or bundle the SDK. To enable it, point CMake at a PianoNative checkout with a populated `dist` directory. On Windows, add the Qt Multimedia module to the existing Qt installation first.
+
+```powershell
+cmake --preset vs2026 -DSINGLILT_PIANO_NATIVE_ROOT=D:/SourceCodes/Musics/PianoNative
+cmake --build build --config Release --target SingLilt
+```
+
+The build stages the shared library, `instruments.htbank`, and sample credits in `piano/` beside the executable. For a Linux development build, use the `linux` preset and a Linux x64 SDK. Clear `SINGLILT_PIANO_NATIVE_ROOT` to return to a build without the SDK.
+
+To include the SDK in a Windows portable package, set `SINGLILT_PIANO_NATIVE_LICENSE` to the DLL redistribution license when configuring, build Release, and run `scripts/package.ps1 -IncludePiano`. Standard packages omit the SDK.

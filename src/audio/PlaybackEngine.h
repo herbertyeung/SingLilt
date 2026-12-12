@@ -13,6 +13,7 @@
 #include <QString>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace singlilt {
@@ -42,8 +43,9 @@ public:
 
     bool load(const Score &score);
     bool load(const Score &score, const Timeline &timeline);
+    // Pass the destination project's transpose on open. In-place edits keep the current setting.
     bool load(const Score &score, const Timeline &timeline, const AccompanimentPlan &plan,
-              const AccompanimentSettings &settings = {});
+              const AccompanimentSettings &settings = {}, std::optional<int> transpose = std::nullopt);
     // Replaces only channels 1/2 without changing the transport or melody voice.
     bool setAccompanimentPlan(const AccompanimentPlan &plan, const AccompanimentSettings &settings = {});
     // Changes instruments without replacing the plan or restarting the unchanged hand.
@@ -71,6 +73,7 @@ public:
     bool setTranspose(int semitones); // Rejects values outside -24..24 or MIDI range.
     void setMetronome(bool enabled);
     void setVolume(double volume); // Melody only, 0..1.
+    void setOutputBoost(bool enabled); // Sampled output only; MIDI velocity and mix stay unchanged.
     void setMetronomeVolume(double volume); // 0..1.
     // Explicit global override until the next load. Normal playback uses each
     // timeline event's program, including after seek and pause/resume.

@@ -416,6 +416,18 @@ class OptionsProbe final : public QObject
                                                              reboot.value("timeout").toInt() == 90 &&
                                                              reboot.value("tolerance").toDouble() == 35);
             savedConnections_ = connections_;
+            QTimer::singleShot(0, this,
+                               [this]
+                               {
+                                   auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                                   if (box && box->objectName() == "cloudSourceConfirmation")
+                                   {
+                                       check("No request before source confirmation",
+                                             connections_ == savedConnections_ &&
+                                                 !window_.cloudRecognitionTask().isRunning());
+                                       box->button(QMessageBox::Yes)->click();
+                                   }
+                               });
             window_.findChild<QAction *>("menuRecognize")->trigger();
             check("Explicit AI menu starts a request", window_.cloudRecognitionTask().isRunning());
             window_.findChild<QAction *>("menuClassroom")->trigger();

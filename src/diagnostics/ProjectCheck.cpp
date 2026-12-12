@@ -36,6 +36,8 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
+#include <QKeyEvent>
 #include <QUuid>
 #include <QtEndian>
 #include <cmath>
@@ -134,29 +136,47 @@ class ProjectProbe final : public QObject
         auto *action = window_.findChild<QAction *>(name);
         if (!action)
             throw std::runtime_error("File menu action missing");
+        QTimer acceptNewScore;
+        if (QByteArray(name) == "menuNew")
+        {
+            connect(&acceptNewScore, &QTimer::timeout, this,
+                    []
+                    {
+                        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                        if (dialog && dialog->objectName() == "newScoreDialog")
+                            dialog->accept();
+                    });
+            acceptNewScore.start(5);
+        }
         action->trigger();
     }
     void dialogAction(const char *name, const std::function<void(QDialog *)> &test)
     {
-        QObject lifetime;
-        QTimer::singleShot(100, &lifetime,
-                           [&]
-                           {
-                               auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                               try
-                               {
-                                   if (!dialog)
-                                       throw std::runtime_error("Expected modal dialog");
-                                   test(dialog);
-                               }
-                               catch (const std::exception &error)
-                               {
-                                   check(QString::fromUtf8(error.what()), false);
-                                   if (dialog)
-                                       dialog->reject();
-                               }
-                           });
+        QTimer responder;
+        bool handled = false;
+        connect(&responder, &QTimer::timeout, this,
+                [&]
+                {
+                    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    // New opens the score setup first. The unsaved prompt follows after that dialog closes.
+                    if (!dialog || !dialog->isVisible() || dialog->objectName() == "newScoreDialog")
+                        return;
+                    responder.stop();
+                    handled = true;
+                    try
+                    {
+                        test(dialog);
+                    }
+                    catch (const std::exception &error)
+                    {
+                        check(QString::fromUtf8(error.what()), false);
+                        dialog->reject();
+                    }
+                });
+        responder.start(20);
         action(name);
+        if (!handled)
+            throw std::runtime_error("Expected modal dialog");
     }
     void choose(const char *name, const QString &path)
     {
@@ -400,11 +420,9 @@ class ProjectProbe final : public QObject
             auto *view = dynamic_cast<ScoreView *>(window_.findChild<QGraphicsView *>("scoreView"));
             if (!view)
                 throw std::runtime_error("Score viewport missing");
-            const QPoint point = view->mapFromScene(QPointF(100, 100));
-            QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(point),
-                                    QPointF(view->viewport()->mapToGlobal(point)), Qt::LeftButton, Qt::LeftButton,
-                                    Qt::NoModifier);
-            QApplication::sendEvent(view->viewport(), &doubleClick);
+            QKeyEvent noteKey(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier);
+            QApplication::sendEvent(view, &noteKey);
+            view->noteClicked(0);
             // A click starts asynchronous audition; wait with an event-loop timer before save.
             QTimer::singleShot(1500, this, [this] { uiFinish(); });
         }
@@ -459,22 +477,48 @@ class ProjectProbe final : public QObject
                   loadProject(second).score.versePrograms[0] == 25 && window_.project().score.notes.empty());
             discard("menuNew", QMessageBox::Discard);
             window_.setProject(loadProject(folder_ + "/blank.jpp"));
+            const auto beforeOpen = scoreToJson(window_.project().score);
+            dialogAction("menuOpenProject",
+                         [this](QDialog *dialog)
+                         {
+                             auto *file = qobject_cast<QFileDialog *>(dialog);
+                             check("Open dialog filters existing projects and score images",
+                                   file && file->fileMode() == QFileDialog::ExistingFile &&
+                                       file->nameFilters().value(0).contains("*.jpp") &&
+                                       file->nameFilters().value(0).contains("*.png") &&
+                                       file->nameFilters().value(0).contains("*.jpg"));
+                             dialog->reject();
+                         });
+            check("Cancel Open leaves the current project unchanged",
+                  scoreToJson(window_.project().score) == beforeOpen && !window_.hasUnsavedChanges());
             choose("menuOpenProject", edited);
             check("Open restores editor and practice controls",
                   window_.project().score.notes[0].degree == 3 && window_.player().speed() == .75 &&
                       window_.player().transpose() == 3 &&
                       window_.findChild<QComboBox *>("programA")->currentData().toInt() == 40);
-            check("Frequent controls remain on playback bar",
+            check("Open keeps the basic playback bar in the editor",
+                  window_.findChild<QPushButton *>("play")->isVisible() &&
+                      window_.findChild<QPushButton *>("play")->isEnabled() &&
+                      window_.findChild<QSlider *>("position")->isVisible() &&
+                      !window_.findChild<QCheckBox *>("metronome")->isVisible() &&
+                      !window_.findChild<QComboBox *>("programA")->isVisible());
+            action("menuPracticeMode");
+            check("Practice adds the metronome without opening playback settings",
                   window_.findChild<QCheckBox *>("metronome")->isVisible() &&
-                      window_.findChild<QComboBox *>("programA")->isVisible() &&
+                      !window_.findChild<QComboBox *>("programA")->isVisible());
+            window_.findChild<QToolButton *>("playbackDetailsToggle")->click();
+            check("Both instrument selectors remain available in playback settings",
+                  window_.findChild<QComboBox *>("programA")->isVisible() &&
                       window_.findChild<QComboBox *>("programB")->isVisible());
+            window_.findChild<QToolButton *>("playbackDetailsToggle")->click();
+            action("menuCorrectionMode");
             languages_.setLanguage("en_US");
             QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
             check("English file actions", window_.findChild<QAction *>("menuNew")->text() == "New project" &&
                                               window_.findChild<QAction *>("menuSaveAs")->text() == "Save as…");
             languages_.setLanguage("zh_CN");
             QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
-            check("Chinese file actions", window_.findChild<QAction *>("menuOpenProject")->text() == "打开工程…");
+            check("Chinese file actions", window_.findChild<QAction *>("menuOpenProject")->text() == "打开…");
             auto withAudio = loadProject(folder_ + "/portable.jpp");
             window_.setProject(withAudio);
             auto *source = window_.findChild<QComboBox *>("playbackSource");

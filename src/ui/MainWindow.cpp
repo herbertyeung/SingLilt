@@ -4,15 +4,19 @@
 // SPDX-License-Identifier: MIT
 
 #include "MainWindow.h"
-#include "domain/NumberedPerformance.h"
 #include "AccompanimentPanel.h"
 #include "ClassroomDialog.h"
+#include "NewScoreDialog.h"
 #include "NotationRenderer.h"
-#include "PracticeScore.h"
+#include "NumberedEditorToolbar.h"
+#include "PianoInputPanel.h"
 #include "RecognitionPreviewDialog.h"
 #include "ScoreView.h"
 #include "StaffPageImportDialog.h"
 #include "StaffRenderer.h"
+#include "WorkspaceHeader.h"
+#include "domain/NumberedEditing.h"
+#include "domain/NumberedPerformance.h"
 #include "i18n/LanguageManager.h"
 #include "recognition/LocalStaffRecognizer.h"
 #include "recognition/StaffPageSplitter.h"
@@ -34,10 +38,12 @@
 #include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -116,13 +122,16 @@ void MainWindow::setStatus(const char *key, const QStringList &arguments)
     for (const auto &argument : arguments)
         text = text.arg(argument);
     status_->setText(text);
+    status_->setToolTip(text.toHtmlEscaped());
 }
 void MainWindow::setStatusMessage(const QString &message)
 {
     statusSource_ = message;
     statusArguments_.clear();
     statusIsKey_ = false;
-    status_->setText(localizeMessage(message));
+    const auto text = localizeMessage(message);
+    status_->setText(text);
+    status_->setToolTip(text.toHtmlEscaped());
 }
 void MainWindow::refreshIssues()
 {
@@ -206,10 +215,8 @@ void MainWindow::retranslateUi()
         if (auto *dialog = qobject_cast<QFileDialog *>(object))
         {
             const bool saving = dialog->property("fileDialogSaving").toBool();
-            const bool projectOnly = dialog->property("projectOnly").toBool();
             const int filterIndex = dialog->nameFilters().indexOf(dialog->selectedNameFilter());
-            const auto filters =
-                trText((saving || projectOnly) ? "ui.dialog.project_filter" : "ui.dialog.open_filter").split(";;");
+            const auto filters = trText(saving ? "ui.dialog.project_filter" : "ui.dialog.open_filter").split(";;");
             dialog->setNameFilters(filters);
             if (filterIndex >= 0 && filterIndex < filters.size())
                 dialog->selectNameFilter(filters[filterIndex]);
@@ -248,6 +255,7 @@ void MainWindow::retranslateUi()
     for (const auto &argument : statusArguments_)
         status = status.arg(argument);
     status_->setText(status);
+    status_->setToolTip(status.toHtmlEscaped());
     refreshCloudTaskUi();
     refreshPracticeControls();
     refreshAudioTaskUi();
@@ -256,6 +264,17 @@ void MainWindow::retranslateUi()
     refreshRecentProjects();
     if (accompanimentPanel_)
         accompanimentPanel_->retranslateUi();
+    if (editorToolbar_)
+        editorToolbar_->retranslate();
+    if (workspaceHeader_)
+        workspaceHeader_->retranslate();
+    if (keyboardHost_)
+        keyboardHost_->retranslate();
+    if (editorInspectorTabs_)
+    {
+        editorInspectorTabs_->setTabText(0, trText("ui.editor.properties"));
+        editorInspectorTabs_->setTabText(1, trText("ui.editor.notes"));
+    }
     refreshStaffPageControls();
 }
 void MainWindow::changeEvent(QEvent *event)
@@ -264,19 +283,20 @@ void MainWindow::changeEvent(QEvent *event)
     if (event->type() == QEvent::LanguageChange)
         retranslateUi();
 }
-QString MainWindow::chooseFile(bool saving, bool projectOnly)
+QString MainWindow::chooseFile(bool saving)
 {
+#ifdef Q_OS_WIN
+    if (!saving && !QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs))
+        return QFileDialog::getOpenFileName(this, trText("ui.dialog.open_title"), {},
+                                            trText("ui.dialog.open_filter"));
+#endif
     QFileDialog dialog(this);
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     dialog.setProperty("fileDialogSaving", saving);
-    dialog.setProperty("projectOnly", projectOnly);
-    bindText(&dialog,
-             saving ? "ui.dialog.save_title" : (projectOnly ? "ui.menu.open_project" : "ui.dialog.open_title"),
-             "windowTitle");
+    bindText(&dialog, saving ? "ui.dialog.save_title" : "ui.dialog.open_title", "windowTitle");
     dialog.setAcceptMode(saving ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
     dialog.setFileMode(saving ? QFileDialog::AnyFile : QFileDialog::ExistingFile);
-    dialog.setNameFilters(
-        trText((saving || projectOnly) ? "ui.dialog.project_filter" : "ui.dialog.open_filter").split(";;"));
+    dialog.setNameFilters(trText(saving ? "ui.dialog.project_filter" : "ui.dialog.open_filter").split(";;"));
     dialog.setLabelText(QFileDialog::Accept, trText(saving ? "ui.button.save" : "ui.button.open"));
     dialog.setLabelText(QFileDialog::Reject, trText("ui.button.cancel"));
     dialog.setLabelText(QFileDialog::LookIn, trText("ui.file.look_in"));
@@ -315,14 +335,25 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     staffRecoveryTimer_ = new QTimer(this);
     staffRecoveryTimer_->setSingleShot(true);
     connect(staffRecoveryTimer_, &QTimer::timeout, this, [this] { saveStaffEditRecoverySnapshot(); });
+    numberedDraftTimer_ = new QTimer(this);
+    numberedDraftTimer_->setSingleShot(true);
+    connect(numberedDraftTimer_, &QTimer::timeout, this, [this] { saveNumberedDraft(); });
     createUi();
     connect(&materialUndo_, &QUndoStack::indexChanged, this,
             [this]
             {
                 refreshProjectIdentity();
+                // A shorter undo state may have clipped a loop set after the original edit.
+                if (!loading_ && !dirty_ && project_.practiceSettings)
+                {
+                    loopStart_ = project_.practiceSettings->loopStart;
+                    loopEnd_ = project_.practiceSettings->loopEnd;
+                }
                 scheduleStaffEditRecovery();
+                scheduleNumberedDraft();
             });
     metronome_->setChecked(settings_.metronome);
+    player_.setOutputBoost(settings_.outputBoost);
     view_->showUncertain(settings_.showMarkers);
     const QString gmPath = settings_.gmSoundFontPath;
     if (!gmPath.isEmpty() && !player_.setGmSoundFontPath(gmPath))
@@ -385,16 +416,27 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
                          centralWidget()->setEnabled(true);
                          import_->setEnabled(true);
                          refreshCloudTaskUi();
+                         auto image = std::move(pendingImage_);
                          try
                          {
                              auto result = watcher_.result();
                              if (result.score.notes.empty())
-                                 throw std::runtime_error("ui.error.no_notes");
-                             Project candidate{result.score, pendingImage_, result.warnings};
+                             {
+                                 const auto path = qs(result.score.imagePath);
+                                 setStatus("ui.error.no_notes");
+                                 confirmCloudRecognition(std::move(image), path, QFileInfo(path).fileName(),
+                                                         RecognitionNotation::Numbered, true);
+                                 return;
+                             }
+                             Project candidate{result.score, std::move(image), result.warnings};
                              candidate.staffPerformance = result.staffPerformance;
                              if (candidate.staffPerformance)
-                                 candidate.practiceMix.accompanimentEnabled = candidate.staffPerformance->staffCount > 1;
+                                 candidate.practiceMix.accompanimentEnabled =
+                                     candidate.staffPerformance->staffCount > 1;
+                             if (!confirmDiscard())
+                                 return;
                              setProject(std::move(candidate), true);
+                             setCorrectionMode(true);
                              debugText_ = result.debugText;
                              setStatus("ui.status.recognized", {QString::number(project_.score.notes.size())});
                          }
@@ -433,24 +475,26 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     QObject::connect(timer, &QTimer::timeout, this, [this] { updatePlayback(); });
     timer->start(25);
     auto *space = new QShortcut(QKeySequence(Qt::Key_Space), this);
-    QObject::connect(space, &QShortcut::activated, play_, &QPushButton::click);
+    QObject::connect(space, &QShortcut::activated, this,
+                     [this]
+                     {
+                         if (!keyboardHost_ || !keyboardHost_->performing())
+                             play_->click();
+                     });
+    try
     {
-        try
-        {
-            setProject(makePracticeScore());
-        }
-        catch (const std::exception &error)
-        {
-            Project empty;
-            empty.image = QImage(640, 360, QImage::Format_RGB32);
-            empty.image.fill(Qt::white);
-            setProject(std::move(empty));
-            setStatusMessage(QString::fromUtf8(error.what()));
-        }
+        createNumberedProject(NewScoreDialog::initialScore());
+    }
+    catch (const std::exception &error)
+    {
+        setStatusMessage(QString::fromUtf8(error.what()));
     }
 }
 MainWindow::~MainWindow()
 {
+    keyboardHost_->shutdown();
+    if (numberedDraftTimer_->isActive())
+        saveNumberedDraft();
     if (staffRecoveryPending_)
     {
         staffRecoveryTimer_->stop();
@@ -473,14 +517,21 @@ MainWindow::~MainWindow()
     player_.stop();
     watcher_.waitForFinished();
 }
-void MainWindow::setProject(Project project, bool modified)
+void MainWindow::setProject(Project project, bool modified, std::optional<NumberedScoreLayout> preparedLayout)
 {
+    if (keyboardHost_->capturing())
+        throw std::runtime_error("ui.piano.finish_first");
+    keyboardHost_->resetForProject();
     if (staffRecoveryPending_)
     {
         staffRecoveryTimer_->stop();
         if (!saveStaffEditRecoverySnapshot())
             throw std::runtime_error(status_->text().toStdString());
     }
+    if (numberedDraftTimer_->isActive())
+        saveNumberedDraft();
+    numberedDraftLock_.reset();
+    numberedDraftPath_.clear();
     staffRecoverySession_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
     staffRecoveryPath_.clear();
     if (project.staffPerformance && project.processing.value("local").toBool() &&
@@ -537,6 +588,17 @@ void MainWindow::setProject(Project project, bool modified)
     }
     loading_ = true;
     project_ = std::move(project);
+    if (project_.score.pickupTicks < 0 && canReflowNumberedImage())
+    {
+        // Keep a full first bar explicit so later rhythm edits cannot turn it into a pickup on reopen.
+        project_.score.pickupTicks = inferredNumberedPickupTicks(project_.score);
+    }
+    numberedImageReflow_ = false;
+    activeNumberedVoice_ = project_.numberedComposition ? project_.numberedComposition->voices.front().id : 1;
+    if (project_.numberedComposition)
+        project_.score.notes = project_.numberedComposition->voices.front().notes;
+    inputDynamic_ = 0;
+    inputAccent_ = inputStaccato_ = false;
     projectPath_.clear();
     debugText_.clear();
     materialUndo_.clear();
@@ -544,6 +606,9 @@ void MainWindow::setProject(Project project, bool modified)
     dirty_ = modified;
     selected_ = -1;
     selectedStaffNote_ = -1;
+    numberedInputTick_ = 0;
+    inputDuration_ = TicksPerQuarter;
+    inputOctave_ = inputAccidental_ = 0;
     playingNote_ = -1;
     playingVerse_ = -1;
     loopStart_ = loopEnd_ = 0;
@@ -574,32 +639,51 @@ void MainWindow::setProject(Project project, bool modified)
     verseView_->setCurrentIndex(verseView_->findData(0));
     refreshPracticeControls();
     loading_ = false;
-    rebuild(false);
+    if (preparedLayout)
+        numberedLayout_ = std::move(*preparedLayout);
+    const int transpose = project_.practiceSettings ? project_.practiceSettings->transpose : 0;
+    rebuild(false, !preparedLayout.has_value(), transpose);
     if (project_.staffImagePlayback)
         staffScoreTabs_->setCurrentIndex(0);
     else if (!project_.staffPages.empty() && !project_.staffPages.front().sourceImage.isNull())
         staffScoreTabs_->setCurrentIndex(1);
     restoreProjectPractice();
-    displayedScoreView()->fitWidth();
+    view_->fitWidth();
+    staffSourceView_->fitWidth();
     if (!project_.score.notes.empty())
         selectNote(0, false);
-    QTimer::singleShot(0, view_, [this] { displayedScoreView()->fitWidth(); });
+    QTimer::singleShot(0, view_,
+                       [this]
+                       {
+                           displayedScoreView()->refitIfAutomatic();
+                           if (project_.score.editorMinimumBars > 0 && view_->isFittingWidth())
+                               view_->verticalScrollBar()->setValue(view_->verticalScrollBar()->minimum());
+                       });
     refreshNotationControls();
     refreshProjectIdentity();
     refreshReviewStatus();
     refreshStaffPageControls();
     updatePlayback();
+    scheduleNumberedDraft();
 }
-void MainWindow::rebuild(bool preserve)
+void MainWindow::rebuild(bool preserve, bool renderNotation, std::optional<int> transpose)
 {
     auto pos = preserve ? practicePositionTick() : 0;
     bool wasPlaying = preserve && player_.isPlaying();
     player_.pause();
-    if (project_.generatedNotation && !project_.staffImagePlayback && !project_.score.notes.empty())
+    try
     {
-        try
+
+        if (renderNotation)
+            numberedLayout_ = {};
+        if (renderNotation && project_.generatedNotation && !project_.staffImagePlayback &&
+            (!project_.score.notes.empty() ||
+             (!project_.staffPerformance && project_.notationStyle == NotationStyle::Numbered)))
         {
-            if (project_.staffPerformance)
+            if (project_.numberedComposition)
+                project_.image = renderNumberedComposition(project_.score, *project_.numberedComposition,
+                                                           activeNumberedVoice_, numberedLayout_);
+            else if (project_.staffPerformance)
             {
                 if (!project_.staffPages.empty())
                 {
@@ -621,14 +705,15 @@ void MainWindow::rebuild(bool preserve)
                 project_.image = renderStaffScore(
                     project_.score, {project_.staffBassClef, project_.staffKeyFifths, project_.staffMinor});
             else
-                project_.image = renderNumberedScore(project_.score);
-        }
-        catch (const std::exception &error)
-        {
-            setStatusMessage(QString::fromUtf8(error.what()));
-        }
+                project_.image = renderNumberedScore(
+                    project_.score, project_.score.editorMinimumBars > 0 ? &numberedLayout_ : nullptr);
     }
-    timeline_ = buildTimeline(project_.score);
+    const auto playbackScore = project_.numberedComposition
+                                   ? compositionPlaybackScore(project_.score, *project_.numberedComposition)
+                                   : project_.score;
+    timeline_ = project_.numberedComposition  ? compositionTimeline(project_.score, *project_.numberedComposition)
+                : playbackScore.notes.empty() ? Timeline{}
+                                              : buildTimeline(playbackScore);
     loopEnd_ = std::min(loopEnd_, timeline_.durationTicks);
     loopStart_ = std::min(loopStart_, timeline_.durationTicks);
     if (loopStart_ >= loopEnd_)
@@ -638,10 +723,11 @@ void MainWindow::rebuild(bool preserve)
     }
     refreshIssues();
     refreshReviewStatus();
+    refreshNumberedImageCanvas();
     refreshNotationControls();
     refreshProjectIdentity();
-    view_->setScore(project_.image, project_.score, 0, project_.staffImagePlayback);
     view_->setStaffPerformance(project_.staffPerformance ? &*project_.staffPerformance : nullptr);
+    refreshNumberedEditor();
     refreshStaffAnchorEditing();
     refreshStaffPageControls();
     if (!project_.staffPages.empty())
@@ -660,7 +746,13 @@ void MainWindow::rebuild(bool preserve)
         settings.chordProgram = project_.staffPerformance->primaryProgram;
         settings.bassProgram = project_.staffPerformance->otherProgram;
     }
-    bool ok = player_.load(project_.score, timeline_, activeAccompanimentPlan(), settings);
+    if (project_.numberedComposition)
+    {
+        settings = {};
+        settings.originalStaff = true;
+        settings.chordProgram = settings.bassProgram = programForVerse(project_.score, 0);
+    }
+    bool ok = player_.load(playbackScore, timeline_, activeAccompanimentPlan(), settings, transpose);
     auto mix = auditionArrangement_ ? auditionMix_ : project_.practiceMix;
     if (!project_.staffPerformance &&
         (!arrangement || arrangement->melodyFingerprint != accompanimentFingerprint(project_.score)))
@@ -670,15 +762,25 @@ void MainWindow::rebuild(bool preserve)
     refreshPracticeControls();
     const bool tempoPending =
         project_.staffPerformance && project_.processing.value("tempoNeedsConfirmation").toBool();
-    play_->setEnabled(ok && !project_.score.notes.empty() && !tempoPending);
-    if (!ok)
+    play_->setEnabled(ok && !playbackScore.notes.empty() && !tempoPending);
+    if (!ok && !playbackScore.notes.empty())
         setStatusMessage(player_.errorString());
     player_.seek(pos);
+    if (!originalAudioMode())
+        refreshSynthPosition(player_.positionTicks());
     playIntent_ = wasPlaying && ok && !tempoPending;
     if (playIntent_ && !player_.play())
     {
         playIntent_ = false;
         setStatusMessage(player_.errorString());
+    }
+    }
+    catch (const std::exception &error)
+    {
+        playIntent_ = playbackActive_ = false;
+        play_->setEnabled(false);
+        view_->setCurrent(-1, false);
+        setStatusMessage(QString::fromUtf8(error.what()));
     }
 }
 void MainWindow::selectNote(int index, bool seek)
@@ -686,6 +788,8 @@ void MainWindow::selectNote(int index, bool seek)
     if (index < 0 || index >= int(project_.score.notes.size()))
     {
         selected_ = -1;
+        view_->setCurrent(-1, false);
+        refreshNumberedEditor();
         if (project_.staffPerformance && !project_.staffImagePlayback &&
             project_.notationStyle == NotationStyle::Numbered)
         {
@@ -705,7 +809,7 @@ void MainWindow::selectNote(int index, bool seek)
     if (seek && !project_.staffPages.empty() &&
         project_.score.notes[std::size_t(index)].pageIndex != staffPageIndex_)
         setStaffPage(project_.score.notes[std::size_t(index)].pageIndex);
-    if (selected_ != index && !loadingNote_ && !resolveNoteDraft())
+    if ((selected_ != index || seek) && !loadingNote_ && !resolveNoteDraft())
     {
         view_->setCurrent(selected_, false);
         return;
@@ -725,6 +829,7 @@ void MainWindow::selectNote(int index, bool seek)
     lyricBEdit_->setDisabled(sharedLyric_->isChecked());
     tie_->setChecked(n.tieToNext);
     view_->setCurrent(index, false);
+    refreshNumberedEditor();
     const bool editable = !project_.staffPerformance ||
                           (!project_.staffImagePlayback && project_.notationStyle == NotationStyle::Numbered);
     for (QWidget *field : std::initializer_list<QWidget *>{degree_, octave_, accidental_, duration_, noteKey_,
@@ -737,6 +842,8 @@ void MainWindow::selectNote(int index, bool seek)
         remove->setEnabled(!project_.staffPerformance);
         remove->setToolTip(project_.staffPerformance && editable ? trText("ui.staff.numbered_remove_tip") : QString());
     }
+    if (project_.numberedComposition)
+        noteKey_->setEnabled(false);
     if (seek)
     {
         const int verse = verseView_->currentData().toInt();
@@ -748,12 +855,14 @@ void MainWindow::selectNote(int index, bool seek)
         if (it != timeline_.events.end())
         {
             seekPracticeTick(it->startTick);
-            if ((!player_.isPlaying() || !player_.practiceMix().melodyEnabled) && !originalAudio_.isPlaying())
+            if (!keyboardHost_->performing() && (!player_.isPlaying() || !player_.practiceMix().melodyEnabled) &&
+                !originalAudio_.isPlaying())
             {
                 const int pitch = it->midiPitch < 0 ? -1 : it->midiPitch + transpose_->value();
                 if (player_.previewNote(pitch, it->program, project_.score.baseVelocity))
                 {
                     notePreviewLoading_ = true;
+                    refreshCloudTaskUi();
                     centralWidget()->setEnabled(false);
                     setStatus("ui.classroom.loading_audio");
                 }
@@ -795,6 +904,14 @@ void MainWindow::updateNote()
     n.lyric = legacyLines.join('\n').toStdString();
     n.tieToNext = tie_->isChecked();
     n.confidence = 1;
+    if (project_.numberedComposition)
+    {
+        auto score = project_.score;
+        score.notes[std::size_t(selected_)] = std::move(n);
+        clearNumberedRestTextAndTies(score, std::size_t(selected_));
+        commitNumberedScore(std::move(score), "ui.product.update_note", selected_, false);
+        return;
+    }
     if (numberedPerformance)
     {
         try
@@ -812,10 +929,21 @@ void MainWindow::updateNote()
         }
     }
     else
+    {
         project_.score.notes[std::size_t(selected_)] = std::move(n);
+        if (project_.notationStyle == NotationStyle::Numbered)
+            clearNumberedRestTextAndTies(project_.score, std::size_t(selected_));
+    }
     commitMaterialEdit(before, "ui.product.update_note");
     rebuild(true);
     selectNote(selected_, false);
+}
+void MainWindow::refreshSynthPosition(std::int64_t tick)
+{
+    if (!position_->isSliderDown())
+        position_->setValue(int(tick));
+    time_->setText(trText("ui.format.range")
+                       .arg(clockText(timeline_.secondsAtTick(tick)), clockText(timeline_.durationSeconds())));
 }
 void MainWindow::updatePlayback()
 {
@@ -826,6 +954,7 @@ void MainWindow::updatePlayback()
     if (notePreviewLoading_)
     {
         notePreviewLoading_ = false;
+        refreshCloudTaskUi();
         centralWidget()->setEnabled(!busy_ && !audioLoading_);
         setStatusMessage(player_.errorString().isEmpty() ? player_.deviceName() : player_.errorString());
     }
@@ -881,10 +1010,8 @@ void MainWindow::updatePlayback()
         refreshStaffAnchorEditing();
     playbackActive_ = active;
     play_->setText(trText(active ? "ui.transport.pause" : "ui.transport.play"));
-    if (!position_->isSliderDown())
-        position_->setValue(int(tick));
-    time_->setText(trText("ui.format.range")
-                       .arg(clockText(timeline_.secondsAtTick(tick)), clockText(timeline_.durationSeconds())));
+    refreshSynthPosition(tick);
+    const bool editing = !active && (numberedEditorActive() || (correctionMode_ && canReflowNumberedImage()));
     auto event = timeline_.eventIndexAtTick(tick);
     if (event)
     {
@@ -905,12 +1032,18 @@ void MainWindow::updatePlayback()
             playingLyric_ = qs(occurrence.lyric);
             refreshPlaybackText();
         }
-        // Pausing can clear the cursor without changing the current event.
-        view_->setCurrent(index, active);
     }
+    // A paused transport must not move the editor selection back to the playback position.
+    if (editing)
+        view_->setCurrent(selected_, false);
+    else if (event)
+        view_->setCurrent(playingNote_, active);
 }
 void MainWindow::togglePlayback()
 {
+    if (keyboardHost_->capturing())
+        return;
+    keyboardHost_->releaseAudio();
     if (originalAudio_.isLoading())
     {
         setStatus("ui.status.loading_audio");
@@ -918,12 +1051,8 @@ void MainWindow::togglePlayback()
     }
     if (busy_ || audioLoading_)
         return;
-    if (correctionMode_ && project_.staffImagePlayback)
-    {
-        setCorrectionMode(false);
-        if (correctionMode_)
-            return;
-    }
+    if (correctionMode_ && project_.staffImagePlayback && !resolveNoteDraft())
+        return;
     if (playbackSource_ && playbackSource_->currentData().toInt() > 0)
     {
         player_.pause();
@@ -1029,7 +1158,7 @@ bool MainWindow::confirmDiscard()
         save();
         return !dirty_;
     }
-    return true;
+    return clearNumberedDraft();
 }
 void MainWindow::openFile(const QString &path)
 {
@@ -1043,13 +1172,21 @@ void MainWindow::openFile(const QString &path)
         openAudioImport(path);
         return;
     }
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !confirmDiscard())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
         return;
     try
     {
         if (path.endsWith(".jpp", Qt::CaseInsensitive))
         {
-            setProject(loadProject(path));
+            auto candidate = loadProject(path);
+            const bool hadChanges = dirty_ || hasNoteDraft();
+            if (!confirmDiscard())
+                return;
+            // Save or Save As may have just replaced the file we validated.
+            if (hadChanges && !dirty_ && QFileInfo(path) == QFileInfo(projectPath_))
+                candidate = loadProject(path);
+            setProject(std::move(candidate));
+            setCorrectionMode(true);
             projectPath_ = QFileInfo(path).absoluteFilePath();
             rememberProject(projectPath_);
             refreshProjectIdentity();
@@ -1113,27 +1250,28 @@ void MainWindow::startCloudRecognition()
         showError("ui.pages.ai_single_page");
         return;
     }
+    auto source = localStaffOriginalImage_;
     if (project_.staffPages.size() == 1 && !project_.staffPages.front().sourceImage.isNull())
-        localStaffOriginalImage_ = project_.staffPages.front().sourceImage;
-    if (project_.processing.value("local").toBool() && localStaffOriginalImage_.isNull())
+        source = project_.staffPages.front().sourceImage;
+    if (project_.processing.value("local").toBool() && source.isNull())
     {
         showError("ui.local_staff.ai_source_missing");
         return;
     }
-    if (vision_.apiKey.isEmpty())
-    {
-        openOptions(3);
-        return;
-    }
     const auto sourceLabel =
         project_.score.title.empty() ? qs(project_.score.imagePath) : qs(project_.score.title);
-    cloudTask_.start(localStaffOriginalImage_.isNull() ? project_.image : localStaffOriginalImage_,
-                     qs(project_.score.imagePath), sourceLabel, vision_,
-                     project_.notationStyle == NotationStyle::Staff ? RecognitionNotation::Staff
-                                                                    : RecognitionNotation::Numbered);
+    confirmCloudRecognition(source.isNull() ? project_.image : source, qs(project_.score.imagePath), sourceLabel,
+                            project_.notationStyle == NotationStyle::Staff ? RecognitionNotation::Staff
+                                                                           : RecognitionNotation::Numbered,
+                            false);
 }
 void MainWindow::editRepeats()
 {
+    if (project_.numberedComposition)
+    {
+        setStatus("ui.editor.structure_unavailable");
+        return;
+    }
     if (project_.staffPerformance)
     {
         setStatus("ui.staff.guide_only");
@@ -1225,6 +1363,11 @@ void MainWindow::showError(const QString &text)
 }
 void MainWindow::closeEvent(QCloseEvent *e)
 {
+    if (!keyboardHost_->finishForClose())
+    {
+        e->ignore();
+        return;
+    }
     if (busy_ || audioLoading_)
     {
         showMessage("ui.dialog.wait", "ui.dialog.processing", false);
@@ -1289,6 +1432,8 @@ void MainWindow::closeEvent(QCloseEvent *e)
             e->ignore();
             return;
         }
+        if (numberedDraftTimer_->isActive())
+            saveNumberedDraft();
         cloudTask_.cancel();
         localStaffTask_.cancel();
         audioTask_.cancel();

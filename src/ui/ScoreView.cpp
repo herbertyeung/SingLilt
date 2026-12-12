@@ -14,6 +14,7 @@
 #include <QGraphicsPathItem>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsRectItem>
+#include <QGraphicsSimpleTextItem>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QMenu>
@@ -22,6 +23,8 @@
 #include <QRawFont>
 #include <QScrollBar>
 #include <QWheelEvent>
+#include <QResizeEvent>
+#include <QTimer>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -161,6 +164,8 @@ void ScoreView::changeEvent(QEvent *event)
     QGraphicsView::changeEvent(event);
     if (event->type() == QEvent::PaletteChange)
         setBackgroundBrush(palette().color(QPalette::Midlight));
+    if (event->type() == QEvent::LanguageChange)
+        setNumberedEditor(numberedLayout_, numberedTick_, numberedEditing_, numberedVoice_, numberedAppend_);
 }
 
 bool ScoreView::acceptsAnchor(const SourceRect &anchor, bool hasImageAnchor) const
@@ -181,6 +186,7 @@ void ScoreView::setScore(const QImage &image, const Score &score, int pageIndex,
     requireImageAnchor_ = requireImageAnchor;
     score_ = score;
     scene_.clear();
+    numberedInputLayer_ = nullptr;
     staffVisualLayer_ = nullptr;
     staffAnchorPreview_ = nullptr;
     staffVisualEdits_ = {};
@@ -195,7 +201,8 @@ void ScoreView::setScore(const QImage &image, const Score &score, int pageIndex,
     scene_.addPixmap(QPixmap::fromImage(image));
     scene_.setSceneRect(-20, -20, image.width() + 40, image.height() + 40);
     for (const auto &n : score.notes)
-        if (n.pageIndex == pageIndex_ && n.confidence < 0.75 && acceptsAnchor(n.source, n.hasImageAnchor))
+        if (n.pageIndex == pageIndex_ && n.confidence < NumberedReviewThreshold &&
+            acceptsAnchor(n.source, n.hasImageAnchor))
         {
             auto *item =
                 scene_.addRect(QRectF(n.source.x - 2, n.source.y - 2, n.source.width + 4, n.source.height + 4),
@@ -215,6 +222,7 @@ void ScoreView::setCurrent(int index, bool follow)
     {
         if (cursor_)
             cursor_->hide();
+        current_ = -1;
         return;
     }
     const auto &b = score_.notes[size_t(index)].source;
@@ -231,14 +239,164 @@ void ScoreView::setCurrent(int index, bool follow)
         ensureVisible(cursor_, 65, 110);
     current_ = index;
 }
+
+std::optional<NumberedNoteHit> ScoreView::adjacentNumberedRow(int index, bool above) const
+{
+    if (index < 0 || index >= int(score_.notes.size()))
+        return std::nullopt;
+    // The displayed score owns the reflowed positions. The project's anchors still refer to the scan.
+    const auto &current = score_.notes[std::size_t(index)];
+    const auto &box = current.source;
+    if (current.pageIndex != pageIndex_ || !acceptsAnchor(box, current.hasImageAnchor))
+        return std::nullopt;
+
+    const QPointF center = QRectF(box.x, box.y, box.width, box.height).center();
+    std::optional<NumberedNoteHit> best;
+    double bestRow = 0, bestColumn = 0;
+    const auto consider = [&](const NumberedNoteHit &hit, double delta)
+    {
+        const double row = above ? -delta : delta;
+        const double column = std::abs(hit.bounds.center().x() - center.x());
+        if (row <= 0)
+            return;
+        if (best && std::tie(row, column) >= std::tie(bestRow, bestColumn))
+            return;
+        best = hit;
+        bestRow = row;
+        bestColumn = column;
+    };
+    if (numberedEditing_ && !numberedLayout_.notes.empty())
+    {
+        // Stacked voices share a system number, but each has its own baseline.
+        for (const auto &hit : numberedLayout_.notes)
+            consider(hit, hit.bounds.center().y() - center.y());
+    }
+    else
+    {
+        for (std::size_t i = 0; i < score_.notes.size(); ++i)
+        {
+            const auto &note = score_.notes[i];
+            const auto &source = note.source;
+            if (note.pageIndex != pageIndex_ || !acceptsAnchor(source, note.hasImageAnchor))
+                continue;
+            const QRectF bounds(source.x, source.y, source.width, source.height);
+            consider({bounds, numberedVoice_, int(i)}, double(note.line) - current.line);
+        }
+    }
+    return best;
+}
+
+void ScoreView::setNumberedEditor(const NumberedScoreLayout &layout, std::int64_t tick, bool enabled, int voice,
+                                  bool append)
+{
+    const bool followInput = numberedEditing_ && numberedTick_ < 0 && tick >= 0;
+    delete numberedInputLayer_;
+    numberedInputLayer_ = nullptr;
+    numberedLayout_ = layout;
+    numberedEditing_ = enabled;
+    numberedTick_ = tick;
+    numberedVoice_ = voice;
+    numberedAppend_ = append;
+    if (!enabled)
+    {
+        viewport()->update();
+        return;
+    }
+    numberedInputLayer_ = visualGroup(scene_, 5);
+    QFont font("Microsoft YaHei UI");
+    font.setPixelSize(20);
+    const QColor accent("#168577");
+    for (const auto &label : layout.voiceLabels)
+        if (label.voiceId == voice)
+        {
+            auto *indicator = scene_.addRect(label.bounds, QPen(accent, 1), QColor(22, 133, 119, 25));
+            numberedInputLayer_->addToGroup(indicator);
+        }
+    if (append)
+    {
+        auto *cursor = scene_.addRect(QRectF(layout.addBars.left() + 8, layout.addBars.top() + 6, 28, 34),
+                                      QPen(accent, 2), QColor(22, 133, 119, 25));
+        cursor->setData(0, "numberedAppendCursor");
+        cursor->setToolTip(trText("ui.editor.append_cursor"));
+        cursor->setZValue(1);
+        numberedInputLayer_->addToGroup(cursor);
+        if (followInput)
+            ensureVisible(cursor, 65, 110);
+    }
+    for (const auto &slot : layout.slots)
+    {
+        const bool selected = slot.tick == tick && (slot.voiceId == 0 || slot.voiceId == voice);
+        auto *box = scene_.addRect(slot.bounds, QPen(selected ? accent : QColor("#CADDD9"), selected ? 2 : 1),
+                                   QColor(selected ? "#DDF5EE" : "#F4FAF8"));
+        numberedInputLayer_->addToGroup(box);
+        if (selected && followInput)
+            ensureVisible(box, 65, 110);
+        auto *text = scene_.addSimpleText("··", font);
+        text->setBrush(accent);
+        text->setPos(slot.bounds.center() - text->boundingRect().center());
+        numberedInputLayer_->addToGroup(text);
+    }
+    auto *add = scene_.addRect(layout.addBars, QPen(accent, 1, Qt::DashLine), QColor("#F4FAF8"));
+    numberedInputLayer_->addToGroup(add);
+    auto *text = scene_.addSimpleText(trText("ui.editor.add_bars"), font);
+    text->setBrush(accent);
+    text->setPos(layout.addBars.center() - text->boundingRect().center());
+    numberedInputLayer_->addToGroup(text);
+    viewport()->update();
+}
+
 void ScoreView::fitWidth()
 {
-    cancelAnchorGesture();
+    fitWidth_ = true;
     if (scene_.sceneRect().width() > 0)
     {
-        resetTransform();
-        double scaleValue = std::max(0.15, (viewport()->width() - 24) / scene_.sceneRect().width());
-        scale(scaleValue, scaleValue);
+        applyZoom((viewport()->width() - 24) / scene_.sceneRect().width(), viewport()->rect().center());
+    }
+}
+
+void ScoreView::refitIfAutomatic()
+{
+    if (fitWidth_)
+        fitWidth();
+}
+
+void ScoreView::setZoom(double factor)
+{
+    if (!std::isfinite(factor))
+        return;
+    fitWidth_ = false;
+    applyZoom(factor, viewport()->rect().center());
+}
+
+void ScoreView::applyZoom(double factor, const QPoint &anchor)
+{
+    cancelAnchorGesture();
+    factor = std::clamp(factor, MinimumZoom, MaximumZoom);
+    const auto sceneAnchor = mapToScene(anchor);
+    const auto previousAnchor = transformationAnchor();
+    setTransformationAnchor(NoAnchor);
+    QTransform transform;
+    transform.scale(factor, factor);
+    setTransform(transform);
+    centerOn(mapToScene(viewport()->rect().center()) + sceneAnchor - mapToScene(anchor));
+    setTransformationAnchor(previousAnchor);
+    if (zoomChanged)
+        zoomChanged(zoom());
+}
+
+void ScoreView::resizeEvent(QResizeEvent *event)
+{
+    QGraphicsView::resizeEvent(event);
+    if (fitWidth_ && !refitPending_)
+    {
+        // Let the viewport settle after scrollbars and side panels change size.
+        refitPending_ = true;
+        QTimer::singleShot(0, this,
+                           [this]
+                           {
+                               refitPending_ = false;
+                               refitIfAutomatic();
+                           });
     }
 }
 void ScoreView::showUncertain(bool enabled)
@@ -476,6 +634,34 @@ void ScoreView::setStaffCurrent(std::int64_t sourceTick, bool playing, bool prim
 }
 void ScoreView::mousePressEvent(QMouseEvent *event)
 {
+    if (numberedEditing_ && event->button() == Qt::LeftButton)
+    {
+        const auto point = mapToScene(event->pos());
+        setFocus(Qt::MouseFocusReason);
+        if (numberedLayout_.addBars.contains(point) && numberedBarsRequested)
+        {
+            numberedBarsRequested();
+            event->accept();
+            return;
+        }
+        for (const auto &note : numberedLayout_.notes)
+            if (note.bounds.adjusted(-5, -8, 5, 8).contains(point) && numberedVoiceNoteSelected)
+            {
+                numberedVoiceNoteSelected(note.voiceId, note.noteIndex);
+                event->accept();
+                return;
+            }
+        for (const auto &slot : numberedLayout_.slots)
+            if (slot.bounds.contains(point) && numberedInputSelected)
+            {
+                if (slot.voiceId && numberedVoiceInputSelected)
+                    numberedVoiceInputSelected(slot.voiceId, slot.tick);
+                else
+                    numberedInputSelected(slot.tick);
+                event->accept();
+                return;
+            }
+    }
     if (event->button() == Qt::LeftButton)
     {
         auto pos = mapToScene(event->pos());
@@ -597,6 +783,32 @@ void ScoreView::mouseReleaseEvent(QMouseEvent *event)
 }
 void ScoreView::keyPressEvent(QKeyEvent *event)
 {
+    if ((event->modifiers() & Qt::ControlModifier) && !(event->modifiers() & (Qt::AltModifier | Qt::MetaModifier)))
+    {
+        switch (event->key())
+        {
+        case Qt::Key_Plus:
+        case Qt::Key_Equal:
+            setZoom(zoom() * 1.15);
+            break;
+        case Qt::Key_Minus:
+            setZoom(zoom() / 1.15);
+            break;
+        case Qt::Key_0:
+            setZoom(1);
+            break;
+        default:
+            QGraphicsView::keyPressEvent(event);
+            return;
+        }
+        event->accept();
+        return;
+    }
+    if (numberedKeyPressed && numberedKeyPressed(*event))
+    {
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape && anchorGesture_)
     {
         cancelAnchorGesture();
@@ -694,7 +906,17 @@ void ScoreView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     if (emptyDoubleClicked && event->button() == Qt::LeftButton)
     {
-        emptyDoubleClicked(mapToScene(event->pos()));
+        const auto position = mapToScene(event->pos());
+        const bool hitsNote =
+            std::any_of(score_.notes.begin(), score_.notes.end(),
+                        [this, position](const Note &note)
+                        {
+                            const auto &rect = note.source;
+                            return note.pageIndex == pageIndex_ && acceptsAnchor(rect, note.hasImageAnchor) &&
+                                   QRectF(rect.x, rect.y, rect.width, rect.height).contains(position);
+                        });
+        if (!hitsNote)
+            emptyDoubleClicked(position);
         event->accept();
         return;
     }
@@ -706,10 +928,13 @@ void ScoreView::wheelEvent(QWheelEvent *event)
         cancelAnchorGesture();
     if (event->modifiers() & Qt::ControlModifier)
     {
-        double f = event->angleDelta().y() > 0 ? 1.15 : 1 / 1.15;
-        double s = transform().m11() * f;
-        if (s >= .15 && s <= 5)
-            scale(f, f);
+        const int delta = event->angleDelta().y() != 0 ? event->angleDelta().y() : event->pixelDelta().y();
+        if (delta != 0)
+        {
+            const double steps = delta / (event->angleDelta().y() != 0 ? 120.0 : 60.0);
+            fitWidth_ = false;
+            applyZoom(zoom() * std::pow(1.15, steps), event->position().toPoint());
+        }
         event->accept();
         return;
     }

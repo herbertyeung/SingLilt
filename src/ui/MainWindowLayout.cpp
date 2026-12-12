@@ -6,8 +6,11 @@
 #include "InstrumentNames.h"
 #include "MainWindow.h"
 #include "MenuIcons.h"
+#include "PianoInputPanel.h"
+#include "ScorePropertiesPanel.h"
 #include "ScoreView.h"
 #include "StaffNoteEditor.h"
+#include "WorkspaceHeader.h"
 #include "i18n/LanguageManager.h"
 #include <QAction>
 #include <QApplication>
@@ -38,6 +41,7 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QToolButton>
 #include <algorithm>
 
 namespace singlilt
@@ -57,8 +61,12 @@ void MainWindow::createUi()
     auto *root = new QWidget;
     root->setObjectName("root");
     setCentralWidget(root);
-    auto *layout = new QVBoxLayout(root);
-    layout->setContentsMargins(12, 8, 12, 6);
+    auto *outer = new QVBoxLayout(root);
+    outer->setContentsMargins(12, 8, 12, 6);
+    outer->setSpacing(6);
+    auto *workspace = new QWidget(root);
+    auto *layout = new QVBoxLayout(workspace);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
     view_ = new ScoreView;
     view_->setObjectName("scoreView");
@@ -70,7 +78,8 @@ void MainWindow::createUi()
     view_->staffNoteDeleteRequested = [this](int index) { deleteStaffNote(index); };
     view_->staffMusicalMoved = [this](int index, const SourceRect &anchor, bool pitch, bool timing)
     { moveStaffNote(index, anchor, pitch, timing); };
-    createHeader(layout);
+    createHeader(outer);
+    outer->addWidget(workspace, 1);
     auto *scoreSettings = new QWidget(root);
     scoreSettings->setObjectName("legacyScoreSettings");
     auto *scoreLayout = new QVBoxLayout(scoreSettings);
@@ -79,6 +88,7 @@ void MainWindow::createUi()
     createAudioControls(layout);
     createCloudTaskBanner(layout);
     createLocalStaffTaskBanner(layout);
+    createNumberedEditor(layout);
     createScorePane(layout);
     auto *audioSettings = new QWidget(root);
     audioSettings->setObjectName("legacyAudioSettings");
@@ -86,31 +96,34 @@ void MainWindow::createUi()
     createPracticeControls(audioLayout);
     audioSettings->hide();
     createTransport(layout);
+    keyboardHost_ = new PianoInputPanel(*this, workspace);
+    outer->addWidget(keyboardHost_);
+    keyboardHost_->hide();
     createMenus();
+    workspaceHeader_->setActions(findChild<QAction *>("menuOpenProject"), findChild<QAction *>("menuNew"),
+                                 findChild<QAction *>("menuSave"), undoAction_, redoAction_);
     status_ = label("ui.status.ready");
     status_->setObjectName("statusMessage");
+    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     statusBar()->addWidget(status_, 1);
     setStatus("ui.status.ready");
 }
 
 void MainWindow::createHeader(QVBoxLayout *layout)
 {
-    auto *header = new QHBoxLayout;
-    title_ = new QLabel;
-    title_->setObjectName("title");
-    title_->setTextFormat(Qt::PlainText);
-    title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    title_->setMaximumWidth(280);
+    workspaceHeader_ = new WorkspaceHeader;
+    layout->addWidget(workspaceHeader_);
+    title_ = workspaceHeader_->titleLabel();
+    projectIdentity_ = workspaceHeader_->identityLabel();
+    workspaceHeader_->modeRequested = [this](bool editing) { setCorrectionMode(editing); };
+    practiceModeButton_ = workspaceHeader_->previewButton();
+    correctionModeButton_ = workspaceHeader_->editButton();
+    // These backing controls still serve menu actions and language bindings, not the document bar.
+    auto *headerActions = new QWidget(centralWidget());
+    headerActions->hide();
+    auto *header = new QHBoxLayout(headerActions);
     subtitle_ = label("ui.subtitle.tagline");
     subtitle_->setObjectName("subtitle");
-    projectIdentity_ = new QLabel;
-    projectIdentity_->setObjectName("projectIdentity");
-    projectIdentity_->setTextFormat(Qt::PlainText);
-    projectIdentity_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    projectIdentity_->setMaximumWidth(280);
-    header->addWidget(title_, 1);
-    header->addWidget(projectIdentity_, 1);
-    header->addStretch();
     header->addWidget(subtitle_);
     import_ = button("ui.header.import", header);
     import_->setObjectName("import");
@@ -165,23 +178,15 @@ void MainWindow::createHeader(QVBoxLayout *layout)
     for (auto *widget :
          std::initializer_list<QWidget *>{import_, paste, sample, classroom, saveButton, languageSelector_})
         widget->hide();
-    layout->addLayout(header);
-    auto *tasks = new QHBoxLayout;
-    auto *song = button("ui.product.song_practice", tasks);
-    song->setObjectName("songPracticeTask");
-    auto *lesson = button("ui.classroom.open", tasks);
-    lesson->setObjectName("classroomTask");
-    auto *ear = button("ui.menu.ear", tasks);
-    ear->setObjectName("earTrainingTask");
-    QObject::connect(song, &QPushButton::clicked, this, [this] { setCorrectionMode(false); });
-    QObject::connect(lesson, &QPushButton::clicked, this, [this] { openClassroom(); });
-    QObject::connect(ear, &QPushButton::clicked, this,
-                     [this]
-                     {
-                         if (auto *action = findChild<QAction *>("menuEarTraining"))
-                             action->trigger();
-                     });
-    tasks->addStretch();
+    scoreContextToolbar_ = new QWidget;
+    scoreContextToolbar_->setObjectName("scoreContextToolbar");
+    auto *context = new QHBoxLayout(scoreContextToolbar_);
+    context->setContentsMargins(0, 0, 0, 0);
+    workspaceHeader_->setScoreContext(scoreContextToolbar_);
+    staffEditToolbar_ = new QWidget;
+    staffEditToolbar_->setObjectName("staffEditToolbar");
+    auto *staffTools = new QHBoxLayout(staffEditToolbar_);
+    staffTools->setContentsMargins(0, 0, 0, 0);
     staffPageToolbar_ = new QWidget;
     staffPageToolbar_->setObjectName("staffPageToolbar");
     auto *pageRow = new QHBoxLayout(staffPageToolbar_);
@@ -216,34 +221,14 @@ void MainWindow::createHeader(QVBoxLayout *layout)
     for (QWidget *control :
          std::initializer_list<QWidget *>{staffPreviousPage_, staffPageSelector_, staffNextPage_, staffAutoPage_})
         control->hide();
-    auto *modeSwitch = new QWidget;
-    modeSwitch->setObjectName("workspaceMode");
-    auto *modeLayout = new QHBoxLayout(modeSwitch);
-    modeLayout->setContentsMargins(0, 0, 0, 0);
-    modeLayout->setSpacing(2);
-    practiceModeButton_ = button("ui.product.practice_mode", modeLayout);
-    practiceModeButton_->setObjectName("practiceModeButton");
-    practiceModeButton_->setCheckable(true);
-    practiceModeButton_->setProperty("modeSwitch", true);
-    correctionModeButton_ = button("ui.product.correction_mode", modeLayout);
-    correctionModeButton_->setObjectName("correctionModeButton");
-    correctionModeButton_->setCheckable(true);
-    correctionModeButton_->setProperty("modeSwitch", true);
-    auto *modeGroup = new QButtonGroup(modeSwitch);
-    modeGroup->setExclusive(true);
-    modeGroup->addButton(practiceModeButton_, 0);
-    modeGroup->addButton(correctionModeButton_, 1);
-    practiceModeButton_->setChecked(true);
-    connect(modeGroup, &QButtonGroup::idClicked, this, [this](int id) { setCorrectionMode(id == 1); });
-    tasks->addWidget(modeSwitch);
-    auto *staffAdd = button("ui.original_playback.add_note", tasks);
+    auto *staffAdd = button("ui.original_playback.add_note", staffTools);
     staffAdd->setObjectName("staffImageAddNote");
-    auto *staffDelete = button("ui.original_playback.delete_note", tasks);
+    auto *staffDelete = button("ui.original_playback.delete_note", staffTools);
     staffDelete->setObjectName("staffImageDeleteNote");
     connect(staffAdd, &QPushButton::clicked, this,
             [this] { addStaffNoteAt(view_->mapToScene(view_->viewport()->rect().center())); });
     connect(staffDelete, &QPushButton::clicked, this, [this] { deleteStaffNote(selectedStaffNote_); });
-    auto *audition = button("ui.original_playback.audition_note", tasks);
+    auto *audition = button("ui.original_playback.audition_note", staffTools);
     audition->setObjectName("staffImageNoteAudition");
     connect(audition, &QPushButton::clicked, this,
             [this]
@@ -256,21 +241,57 @@ void MainWindow::createHeader(QVBoxLayout *layout)
     pitchDrag->setObjectName("staffPitchDrag");
     bindText(pitchDrag, "ui.original_playback.pitch_drag");
     pitchDrag->setChecked(true);
-    tasks->addWidget(pitchDrag);
+    staffTools->addWidget(pitchDrag);
     connect(pitchDrag, &QCheckBox::toggled, this, [this](bool) { refreshStaffAnchorEditing(); });
     auto *timingDrag = new QCheckBox;
     timingDrag->setObjectName("staffTimingDrag");
     bindText(timingDrag, "ui.original_playback.timing_drag");
     timingDrag->setChecked(true);
-    tasks->addWidget(timingDrag);
+    staffTools->addWidget(timingDrag);
     connect(timingDrag, &QCheckBox::toggled, this, [this](bool) { refreshStaffAnchorEditing(); });
+    staffTools->addStretch();
+    layout->addWidget(staffEditToolbar_);
+    staffEditToolbar_->hide();
+    auto *scoreTempo = new QWidget(scoreContextToolbar_);
+    auto *scoreTempoRow = new QHBoxLayout(scoreTempo);
+    scoreTempoRow->setContentsMargins(0, 0, 0, 0);
+    scoreTempoRow->setSpacing(4);
+    auto *tempoLabel = label("ui.workspace.score_tempo");
+    tempo_ = new QDoubleSpinBox(scoreTempo);
+    tempo_->setObjectName("tempo");
+    tempo_->setRange(MinimumScoreBpm, MaximumScoreBpm);
+    tempo_->setDecimals(1);
+    tempo_->setKeyboardTracking(false);
+    tempo_->setSuffix(QStringLiteral(" BPM"));
+    bindText(tempo_, "ui.workspace.score_tempo", "accessibleName");
+    bindText(tempo_, "ui.workspace.score_tempo_tip", "toolTip");
+    tempoLabel->setBuddy(tempo_);
+    scoreTempoRow->addWidget(tempoLabel);
+    scoreTempoRow->addWidget(tempo_);
+    context->addWidget(scoreTempo);
+    connect(tempo_, &QDoubleSpinBox::valueChanged, this,
+            [this](double bpm)
+            {
+                if (loading_)
+                    return;
+                if (project_.numberedComposition || canReflowNumberedImage())
+                {
+                    auto score = project_.score;
+                    score.bpm = bpm;
+                    applyNumberedMetadata(std::move(score));
+                    return;
+                }
+                project_.score.bpm = bpm;
+                markModified();
+                rebuild(true);
+            });
     notationStyle_ = new QComboBox;
     notationStyle_->setObjectName("notationStyle");
     notationStyle_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     addTranslatedItem(notationStyle_, "ui.staff.original_view", -1);
     addTranslatedItem(notationStyle_, "ui.staff.numbered_view", int(NotationStyle::Numbered));
     addTranslatedItem(notationStyle_, "ui.staff.staff_view", int(NotationStyle::Staff));
-    tasks->addWidget(notationStyle_);
+    context->addWidget(notationStyle_);
     QObject::connect(notationStyle_, &QComboBox::currentIndexChanged, this,
                      [this](int index)
                      {
@@ -278,13 +299,20 @@ void MainWindow::createHeader(QVBoxLayout *layout)
                          if (!loading_ && style >= 0)
                              setNotationStyle(static_cast<NotationStyle>(style));
                      });
+    numberedImageView_ = new QComboBox;
+    numberedImageView_->setObjectName("numberedImageView");
+    numberedImageView_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    addTranslatedItem(numberedImageView_, "ui.staff.original_view", false);
+    addTranslatedItem(numberedImageView_, "ui.editor.reflow_view", true);
+    context->addWidget(numberedImageView_);
+    connect(numberedImageView_, &QComboBox::currentIndexChanged, this,
+            [this](int index) { setNumberedImageReflow(numberedImageView_->itemData(index).toBool()); });
     reviewStatus_ = new QLabel;
     reviewStatus_->setObjectName("reviewStatus");
-    tasks->addWidget(reviewStatus_);
-    auto *next = button("ui.product.next_review", tasks);
+    context->addWidget(reviewStatus_);
+    auto *next = button("ui.product.next_review", context);
     next->setObjectName("nextUncertainNote");
     QObject::connect(next, &QPushButton::clicked, this, [this] { nextUncertainNote(); });
-    layout->addLayout(tasks);
     layout->addWidget(staffPageToolbar_);
     staffPageToolbar_->hide();
     QObject::connect(import_, &QPushButton::clicked, this,
@@ -305,8 +333,7 @@ void MainWindow::createHeader(QVBoxLayout *layout)
                              showError(QStringLiteral("ui.error.clipboard"));
                              return;
                          }
-                         if (confirmDiscard())
-                             recognize(image, "clipboard");
+                         recognize(image, "clipboard");
                      });
     QObject::connect(scale, &QAction::triggered, this,
                      [this]
@@ -353,14 +380,6 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
     meterBottom_->setObjectName("meterBottom");
     options->addWidget(meterBottom_);
     options->addSpacing(12);
-    options->addWidget(label("ui.option.tempo"));
-    tempo_ = new QDoubleSpinBox;
-    tempo_->setObjectName("tempo");
-    tempo_->setRange(MinimumScoreBpm, MaximumScoreBpm);
-    tempo_->setDecimals(1);
-    tempo_->setFixedWidth(80);
-    options->addWidget(tempo_);
-    options->addSpacing(12);
     options->addWidget(label("ui.option.transpose"));
     transpose_ = new QSpinBox;
     transpose_->setObjectName("transpose");
@@ -400,6 +419,13 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
                      {
                          if (!loading_)
                          {
+                             if (project_.numberedComposition || canReflowNumberedImage())
+                             {
+                                 auto score = project_.score;
+                                 score.tonic = key_->itemData(i).toInt();
+                                 applyNumberedMetadata(std::move(score));
+                                 return;
+                             }
                              if (project_.staffPerformance && !project_.staffImagePlayback &&
                                  project_.notationStyle == NotationStyle::Numbered)
                              {
@@ -411,20 +437,18 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
                              rebuild(true);
                          }
                      });
-    QObject::connect(tempo_, &QDoubleSpinBox::valueChanged, this,
-                     [this](double v)
-                     {
-                         if (!loading_)
-                         {
-                             project_.score.bpm = v;
-                             markModified();
-                             rebuild(true);
-                         }
-                     });
     auto meterChanged = [this]
     {
         if (!loading_)
         {
+            if (project_.numberedComposition || canReflowNumberedImage())
+            {
+                auto score = project_.score;
+                score.beatsPerBar = meterTop_->value();
+                score.beatUnit = meterBottom_->currentData().toInt();
+                applyNumberedMetadata(std::move(score));
+                return;
+            }
             if (project_.staffPerformance && !project_.staffImagePlayback &&
                 project_.notationStyle == NotationStyle::Numbered)
             {
@@ -521,6 +545,7 @@ QWidget *MainWindow::createInspector()
     remove->setObjectName("removeNote");
     QObject::connect(remove, &QPushButton::clicked, this, [this] { removeNote(); });
     auto *repeat = button("ui.inspector.repeats", side);
+    repeat->setObjectName("inspectorRepeats");
     QObject::connect(repeat, &QPushButton::clicked, this, [this] { editRepeats(); });
     side->addSpacing(8);
     side->addWidget(label("ui.inspector.validation"));
@@ -564,8 +589,77 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
     staffScoreTabs_->addTab(staffSourceView_, menuIcon(MenuIcon::ImportImage), trText("ui.fidelity.original"));
     staffScoreTabs_->setTabVisible(1, false);
     staffScoreTabs_->tabBar()->hide();
-    connect(staffScoreTabs_, &QTabWidget::currentChanged, this, [this](int) { displayedScoreView()->fitWidth(); });
+    connect(staffScoreTabs_, &QTabWidget::currentChanged, this,
+            [this](int)
+            {
+                displayedScoreView()->refitIfAutomatic();
+                refreshZoomControls();
+            });
+    auto *zoomBar = new QWidget;
+    zoomBar->setObjectName("scoreZoomBar");
+    bindText(zoomBar, "ui.editor.zoom_hint", "toolTip");
+    auto *zoomRow = new QHBoxLayout(zoomBar);
+    zoomRow->setContentsMargins(8, 1, 4, 1);
+    zoomRow->setSpacing(6);
+    zoomRow->addWidget(label("ui.editor.zoom"));
+    auto *zoomOut = new QPushButton("−");
+    zoomOut->setObjectName("scoreZoomOut");
+    zoomOut->setFixedWidth(32);
+    zoomOut->setFocusPolicy(Qt::TabFocus);
+    bindText(zoomOut, "ui.editor.zoom_out", "accessibleName");
+    bindText(zoomOut, "ui.editor.zoom_out", "toolTip");
+    zoomRow->addWidget(zoomOut);
+    zoomPercent_ = new QDoubleSpinBox;
+    zoomPercent_->setObjectName("scoreZoomPercent");
+    zoomPercent_->setRange(ScoreView::MinimumZoom * 100, ScoreView::MaximumZoom * 100);
+    zoomPercent_->setDecimals(1);
+    zoomPercent_->setSingleStep(10);
+    zoomPercent_->setSuffix("%");
+    zoomPercent_->setKeyboardTracking(false);
+    zoomPercent_->setMaximumWidth(100);
+    bindText(zoomPercent_, "ui.editor.zoom", "accessibleName");
+    zoomRow->addWidget(zoomPercent_);
+    auto *zoomIn = new QPushButton("+");
+    zoomIn->setObjectName("scoreZoomIn");
+    zoomIn->setFixedWidth(32);
+    zoomIn->setFocusPolicy(Qt::TabFocus);
+    bindText(zoomIn, "ui.editor.zoom_in", "accessibleName");
+    bindText(zoomIn, "ui.editor.zoom_in", "toolTip");
+    zoomRow->addWidget(zoomIn);
+    auto *resetZoom = new QPushButton("100%");
+    resetZoom->setObjectName("scoreZoomReset");
+    resetZoom->setFocusPolicy(Qt::TabFocus);
+    bindText(resetZoom, "ui.editor.zoom_reset", "accessibleName");
+    bindText(resetZoom, "ui.editor.zoom_reset", "toolTip");
+    zoomRow->addWidget(resetZoom);
+    auto *fitZoom = button("ui.option.fit", zoomRow);
+    fitZoom->setObjectName("scoreZoomFit");
+    fitZoom->setCheckable(true);
+    fitZoom->setFocusPolicy(Qt::TabFocus);
+    statusBar()->addPermanentWidget(zoomBar);
     body->addWidget(staffScoreTabs_);
+    connect(zoomOut, &QPushButton::clicked, this,
+            [this]
+            {
+                auto *view = displayedScoreView();
+                view->setZoom(view->zoom() / 1.15);
+            });
+    connect(zoomIn, &QPushButton::clicked, this,
+            [this]
+            {
+                auto *view = displayedScoreView();
+                view->setZoom(view->zoom() * 1.15);
+            });
+    connect(resetZoom, &QPushButton::clicked, this, [this] { displayedScoreView()->setZoom(1); });
+    connect(fitZoom, &QPushButton::clicked, this, [this] { displayedScoreView()->fitWidth(); });
+    connect(zoomPercent_, &QDoubleSpinBox::valueChanged, this,
+            [this](double percent) { displayedScoreView()->setZoom(percent / 100); });
+    for (auto *view : {view_, staffSourceView_})
+        view->zoomChanged = [this, view](double)
+        {
+            if (displayedScoreView() == view)
+                refreshZoomControls();
+        };
     auto *inspectorHost = new QWidget;
     inspectorHost->setObjectName("inspectorScroll");
     inspectorHost->setMinimumWidth(284);
@@ -580,7 +674,22 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
     legacyScroll->setFrameShape(QFrame::NoFrame);
     legacyScroll->setWidgetResizable(true);
     legacyScroll->setWidget(createInspector());
-    noteInspectorStack_->addWidget(legacyScroll);
+    editorInspectorTabs_ = new QTabWidget;
+    editorInspectorTabs_->setObjectName("editorInspectorTabs");
+    auto *propertiesScroll = new QScrollArea;
+    propertiesScroll->setWidgetResizable(true);
+    propertiesScroll->setFrameShape(QFrame::NoFrame);
+    scoreProperties_ = new ScorePropertiesPanel;
+    propertiesScroll->setWidget(scoreProperties_);
+    scoreProperties_->edited = [this]
+    {
+        if (loading_ || !numberedEditorActive())
+            return;
+        applyNumberedMetadata(scoreProperties_->editedScore(project_.score));
+    };
+    editorInspectorTabs_->addTab(propertiesScroll, trText("ui.editor.properties"));
+    editorInspectorTabs_->addTab(legacyScroll, trText("ui.editor.notes"));
+    noteInspectorStack_->addWidget(editorInspectorTabs_);
     staffNoteEditor_ = new StaffNoteEditor;
     staffNoteEditor_->setObjectName("staffNoteInspector");
     auto *staffScroll = new QScrollArea;
@@ -618,8 +727,21 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
     body->setStretchFactor(1, 0);
     body->setSizes({940, 350});
     layout->addWidget(body, 1);
+    refreshZoomControls();
     view_->noteClicked = [this](int i) { selectNote(i); };
     view_->emptyDoubleClicked = [this](QPointF position) { insertNote(position); };
+}
+
+void MainWindow::refreshZoomControls()
+{
+    if (!zoomPercent_)
+        return;
+    const auto *view = displayedScoreView();
+    const QSignalBlocker block(zoomPercent_);
+    zoomPercent_->setValue(view->zoom() * 100);
+    findChild<QPushButton *>("scoreZoomOut")->setEnabled(view->zoom() > ScoreView::MinimumZoom + 1e-6);
+    findChild<QPushButton *>("scoreZoomIn")->setEnabled(view->zoom() < ScoreView::MaximumZoom - 1e-6);
+    findChild<QPushButton *>("scoreZoomFit")->setChecked(view->isFittingWidth());
 }
 
 void MainWindow::createTransport(QVBoxLayout *layout)
@@ -690,23 +812,22 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     lyric_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     lyric_->setMinimumWidth(100);
     lyric_->setMaximumWidth(240);
-    auto *progress = new QHBoxLayout;
-    progress->addWidget(lyric_);
-    position_ = new QSlider(Qt::Horizontal);
-    position_->setObjectName("position");
-    progress->addWidget(position_, 1);
-    time_ = new QLabel(trText("ui.format.range").arg(clockText(0), clockText(0)));
-    time_->setObjectName("playbackTime");
-    time_->setMinimumWidth(100);
-    progress->addWidget(time_);
-    layout->addLayout(progress);
-    QObject::connect(position_, &QSlider::sliderReleased, this, [this] { seekPracticeTick(position_->value()); });
-
     auto *transport = new QHBoxLayout;
     play_ = button("ui.transport.play", transport);
     play_->setObjectName("play");
     auto *stop = button("ui.transport.stop", transport);
     stop->setObjectName("stop");
+    position_ = new QSlider(Qt::Horizontal);
+    position_->setObjectName("position");
+    position_->setAccessibleName(trText("ui.workspace.playback_position"));
+    bindText(position_, "ui.workspace.playback_position", "accessibleName");
+    transport->addWidget(position_, 1);
+    time_ = new QLabel(trText("ui.format.range").arg(clockText(0), clockText(0)));
+    time_->setObjectName("playbackTime");
+    transport->addWidget(time_);
+    layout->addLayout(transport);
+    QObject::connect(position_, &QSlider::sliderReleased, this, [this] { seekPracticeTick(position_->value()); });
+
     QObject::connect(play_, &QPushButton::clicked, this, [this] { togglePlayback(); });
     QObject::connect(stop, &QPushButton::clicked, this,
                      [this]
@@ -725,9 +846,13 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                          originalAudio_.stop();
                          updatePlayback();
                      });
+    auto *practice = new QWidget;
+    practice->setObjectName("practiceTransportControls");
+    auto *practiceRow = new QHBoxLayout(practice);
+    practiceRow->setContentsMargins(0, 0, 0, 0);
     metronome_ = checkBox("ui.transport.metronome");
     metronome_->setObjectName("metronome");
-    transport->addWidget(metronome_);
+    practiceRow->addWidget(metronome_);
     QObject::connect(metronome_, &QCheckBox::toggled, this,
                      [this](bool enabled)
                      {
@@ -739,16 +864,20 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                              markModified();
                          }
                      });
-    transport->addStretch();
+    auto *instrumentRow = new QHBoxLayout;
+    instrumentRow->addWidget(label("ui.option.transpose"));
+    instrumentRow->addWidget(transpose_);
+    transpose_->show();
     auto *programALabel = label("ui.transport.program_a");
     programALabel->setObjectName("programALabel");
-    transport->addWidget(programALabel);
-    transport->addWidget(programA_);
+    instrumentRow->addWidget(programALabel);
+    instrumentRow->addWidget(programA_);
     auto *programBLabel = label("ui.transport.program_b");
     programBLabel->setObjectName("programBLabel");
-    transport->addWidget(programBLabel);
-    transport->addWidget(programB_);
-    transport->insertWidget(3, label("ui.product.speed"));
+    instrumentRow->addWidget(programBLabel);
+    instrumentRow->addWidget(programB_);
+    instrumentRow->addStretch();
+    practiceRow->addWidget(label("ui.product.speed"));
     practiceSpeed_ = new QDoubleSpinBox;
     practiceSpeed_->setObjectName("practiceSpeed");
     practiceSpeed_->setRange(.25, 2.0);
@@ -757,7 +886,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     practiceSpeed_->setSuffix("x");
     practiceSpeed_->setValue(1);
     practiceSpeed_->setMaximumWidth(88);
-    transport->insertWidget(4, practiceSpeed_);
+    practiceRow->addWidget(practiceSpeed_);
     QObject::connect(practiceSpeed_, &QDoubleSpinBox::valueChanged, this,
                      [this](double speed)
                      {
@@ -773,18 +902,23 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                                                       : player_.speed());
                          markModified();
                      });
-    transport->insertWidget(5, label("ui.option.transpose"));
-    transport->insertWidget(6, transpose_);
-    transpose_->show();
-    layout->addLayout(transport);
-    auto *loopControls = new QHBoxLayout;
-    auto *a = button("ui.transport.loop_start", loopControls);
+    auto *a = button("ui.transport.loop_start", practiceRow);
     a->setObjectName("practiceLoopStart");
-    auto *b = button("ui.transport.loop_end", loopControls);
+    auto *b = button("ui.transport.loop_end", practiceRow);
     b->setObjectName("practiceLoopEnd");
     loop_ = checkBox("ui.transport.loop");
     loop_->setObjectName("practiceLoop");
-    loopControls->addWidget(loop_);
+    practiceRow->addWidget(loop_);
+    practiceRow->addStretch();
+    practiceRow->addWidget(lyric_);
+    auto *details = new QToolButton;
+    details->setObjectName("playbackDetailsToggle");
+    details->setCheckable(true);
+    details->setArrowType(Qt::RightArrow);
+    details->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    bindText(details, "ui.workspace.playback_details");
+    practiceRow->addWidget(details);
+    layout->addWidget(practice);
     QObject::connect(a, &QPushButton::clicked, this,
                      [this]
                      {
@@ -831,10 +965,12 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     volume_->setMinimumWidth(60);
     volume_->setMaximumWidth(90);
     bindText(volume_, "ui.transport.volume_tip", "toolTip");
-    mix->addWidget(volume_);
+    transport->addWidget(label("ui.transport.volume"));
+    transport->addWidget(volume_);
     auto *volumeText = new QLabel(trText("ui.format.percent").arg(volume_->value()));
     volumeText->setObjectName("outputVolumePercent");
-    mix->addWidget(volumeText);
+    transport->addWidget(volumeText);
+    bindText(volume_, "ui.transport.volume", "accessibleName");
     QObject::connect(volume_, &QSlider::valueChanged, this,
                      [this, volumeText](int value)
                      {
@@ -852,14 +988,39 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     mix->addWidget(accompanimentVolume_);
     accompanimentVolume_->show();
     mix->addStretch();
-    mix->addLayout(loopControls);
     auto *generate = button("ui.product.accompaniment", mix);
     generate->setObjectName("quickGenerateAccompaniment");
     QObject::connect(generate, &QPushButton::clicked, this, [this] { generatePracticeAccompaniment(); });
-    layout->addLayout(mix);
-    layout->addWidget(accompanimentState_);
+    auto *practiceMix = new QWidget;
+    practiceMix->setObjectName("practiceMixControls");
+    auto *practiceMixLayout = new QVBoxLayout(practiceMix);
+    practiceMixLayout->setContentsMargins(0, 0, 0, 0);
+    practiceMixLayout->addLayout(instrumentRow);
+    practiceMixLayout->addLayout(mix);
+    practiceMixLayout->addWidget(accompanimentState_);
+    layout->addWidget(practiceMix);
     accompanimentState_->show();
+    connect(details, &QToolButton::toggled, this,
+            [this, details](bool open)
+            {
+                details->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+                refreshPlaybackWorkspace();
+            });
     connect(playbackSource_, &QComboBox::currentIndexChanged, this, [this] { refreshSourceControls(); });
+}
+
+void MainWindow::refreshPlaybackWorkspace()
+{
+    const bool practicing = !correctionMode_;
+    workspaceHeader_->setPracticing(practicing);
+    auto *details = findChild<QToolButton *>("playbackDetailsToggle");
+    findChild<QWidget *>("practiceTransportControls")->setVisible(practicing);
+    findChild<QWidget *>("practiceMixControls")->setVisible(practicing && details->isChecked());
+    if (auto *enter = findChild<QAction *>("menuPracticeMode"))
+        enter->setEnabled(!practicing && timeline_.valid() &&
+                          (!timeline_.events.empty() || project_.staffPerformance.has_value()));
+    if (auto *leave = findChild<QAction *>("menuCorrectionMode"))
+        leave->setEnabled(practicing);
 }
 
 void MainWindow::refreshSourceControls()

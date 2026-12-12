@@ -351,6 +351,7 @@ void runStaffAnchorCorrectionCheck(MainWindow &window, const QCommandLineParser 
                 check("Production project is ready without recognition",
                       waitUntil([&] { return !window.isAudioLoading() && !window.isRecognizing(); }));
                 auto *graphics = window.findChild<QGraphicsView *>("scoreView");
+                auto *enterPractice = window.findChild<QAction *>("menuPracticeMode");
                 auto *practiceMode = window.findChild<QPushButton *>("practiceModeButton");
                 auto *correctionMode = window.findChild<QPushButton *>("correctionModeButton");
                 auto *undo = window.findChild<QAction *>("menuUndo");
@@ -362,15 +363,17 @@ void runStaffAnchorCorrectionCheck(MainWindow &window, const QCommandLineParser 
                 auto *play = window.findChild<QPushButton *>("play");
                 auto *stop = window.findChild<QPushButton *>("stop");
                 check("Production original-image correction controls exist",
-                      graphics && practiceMode && correctionMode && undo && redo && save && programA && programB &&
-                          tempo && play && stop);
+                      graphics && enterPractice && practiceMode && correctionMode && undo && redo && save &&
+                          programA && programB && tempo && play && stop);
                 auto *view = static_cast<ScoreView *>(graphics);
-                practiceMode->click();
+                enterPractice->trigger();
+                check("The practice menu exposes Return to Editor",
+                      practiceMode->isChecked() && correctionMode->isVisible());
+                correctionMode->click();
                 if (auto *pitchDrag = window.findChild<QCheckBox *>("staffPitchDrag"))
                     pitchDrag->setChecked(false);
                 if (auto *timingDrag = window.findChild<QCheckBox *>("staffTimingDrag"))
                     timingDrag->setChecked(false);
-                correctionMode->click();
                 QApplication::processEvents();
                 const auto &fullNotes = window.project().staffPerformance->notes;
                 const auto selected = std::find_if(fullNotes.begin(), fullNotes.end(),
@@ -500,16 +503,16 @@ void runStaffAnchorCorrectionCheck(MainWindow &window, const QCommandLineParser 
                 const auto screenshot = QDir(folder).filePath("anchor-ui-dragged.png");
                 check("Production anchor correction screenshot saves", window.grab().save(screenshot));
                 artifacts.append(screenshot);
-                check("Production playback backend selects Windows MIDI explicitly",
+                check("Production playback selects the platform backend explicitly",
                       window.player().setAudioBackend(diagnosticAudioBackend()));
                 play->click();
-                check("Starting production playback returns to practice mode",
-                      waitUntil(
-                          [&]
-                          {
-                              return window.player().isPlaying() && practiceMode->isChecked() &&
-                                     !correctionMode->isChecked();
-                          }));
+                check("Playing the corrected score stays in the editor",
+                      waitUntil([&] { return !window.isAudioLoading() && window.player().isPlaying(); }) &&
+                          correctionMode->isChecked() && !practiceMode->isChecked() && enterPractice->isEnabled());
+                enterPractice->trigger();
+                check("The practice menu switches modes without interrupting playback",
+                      window.player().isPlaying() && practiceMode->isChecked() && !correctionMode->isChecked() &&
+                          correctionMode->isVisible());
                 check("Playback mode transition preserves the moved anchors, original pixels and sounding plan",
                       anchors(window.project()) == anchors(expected) &&
                           samePixels(window.project(), beforeGesture) && soundPlan(window.project()) == laterPlan);

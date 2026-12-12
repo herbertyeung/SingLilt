@@ -27,10 +27,10 @@ struct AppSettings
     AppSettings();
     QString language;
     ThemeMode themeMode = ThemeMode::System;
-    bool startupClassroom = false;
     bool showMarkers = true;
     QString lessonDirectory;
     int audioBackend = 0;
+    bool outputBoost = true;
     QString gmSoundFontPath;
     double melodyVolume = 0.9;
     double accompanimentVolume = 0.55;

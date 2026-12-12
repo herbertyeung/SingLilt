@@ -25,10 +25,21 @@ struct PracticeSession::Impl
     int recordingRate = 0;
     std::jthread analyzer;
 
-    void run(std::stop_token stop, bool calibration, double start, double duration, double latency)
+    void run(std::stop_token stop, bool calibration, double start, double duration, double latency,
+             double requestedAt)
     {
         try
         {
+            // Permission prompts can outlast both the countdown and the first-block timeout.
+            if (microphone.state() == MicrophoneCapture::State::AwaitingPermission)
+            {
+                while (!stop.stop_requested() &&
+                       microphone.state() == MicrophoneCapture::State::AwaitingPermission)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                start += MicrophoneCapture::clockSeconds() - requestedAt;
+                std::lock_guard lock(mutex);
+                status.recordStartSeconds = start;
+            }
             int rate = 0;
             std::vector<float> pending;
             std::vector<double> noise;
@@ -171,7 +182,7 @@ void PracticeSession::calibrateNoise(const QString &deviceId)
     }
     impl_->microphone.start(deviceId);
     impl_->analyzer =
-        std::jthread([this, start](std::stop_token stop) { impl_->run(stop, true, start, 2.2, 0.0); });
+        std::jthread([this, start](std::stop_token stop) { impl_->run(stop, true, start, 2.2, 0.0, start); });
 }
 void PracticeSession::record(const QString &deviceId, double startClockSeconds, double durationSeconds,
                              double latencySeconds)
@@ -189,10 +200,11 @@ void PracticeSession::record(const QString &deviceId, double startClockSeconds, 
         impl_->frames.clear();
         impl_->recording.clear();
     }
+    const auto requestedAt = MicrophoneCapture::clockSeconds();
     impl_->microphone.start(deviceId);
-    impl_->analyzer =
-        std::jthread([this, startClockSeconds, durationSeconds, latencySeconds](std::stop_token stop)
-                     { impl_->run(stop, false, startClockSeconds, durationSeconds, latencySeconds); });
+    impl_->analyzer = std::jthread(
+        [this, startClockSeconds, durationSeconds, latencySeconds, requestedAt](std::stop_token stop)
+        { impl_->run(stop, false, startClockSeconds, durationSeconds, latencySeconds, requestedAt); });
 }
 PracticeSession::Snapshot PracticeSession::snapshot() const
 {

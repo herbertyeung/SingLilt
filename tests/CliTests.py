@@ -37,6 +37,12 @@ def main():
         raise AssertionError("Help is missing public commands.")
     checks.append("help")
 
+    if sys.platform == "darwin":
+        rejected = run(["--catalog-check", "--audio-backend", "system", "--language", "en_US"], 1)
+        if "Windows MIDI" not in rejected.stderr:
+            raise AssertionError(rejected.stderr)
+        checks.append("unsupported system audio rejected")
+
     project = output / "practice.jpp"
     report = output / "practice.json"
     run(["--generate-accompaniment", "--out", str(project), "--report", str(report)])

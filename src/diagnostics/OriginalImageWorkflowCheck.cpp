@@ -33,11 +33,13 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QSpinBox>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QThread>
 #include <QTimer>
+#include <QToolButton>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -307,10 +309,15 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                 auto *other = window.findChild<QCheckBox *>("accompanimentEnabled");
                 auto *backend = window.findChild<QComboBox *>("audioBackend");
                 auto *primaryProgram = window.findChild<QComboBox *>("programA");
+                auto *enterPractice = window.findChild<QAction *>("menuPracticeMode");
+                auto *returnToEditor = window.findChild<QPushButton *>("correctionModeButton");
+                auto *details = window.findChild<QToolButton *>("playbackDetailsToggle");
+                auto *pitch = window.findChild<QSpinBox *>("staffNotePitch");
                 check("Production original mode has only the original-image viewport and mapped click callbacks",
                       view && tabs && play && stop && primary && other && backend && primaryProgram &&
-                          tabs->currentIndex() == 0 && !tabs->isTabVisible(1) && !tabs->tabBar()->isVisible() &&
-                          view->staffNoteClicked && scenePixels(*view, originals[0]));
+                          enterPractice && returnToEditor && details && pitch && tabs->currentIndex() == 0 &&
+                          !tabs->isTabVisible(1) && !tabs->tabBar()->isVisible() && view->staffNoteClicked &&
+                          scenePixels(*view, originals[0]));
                 check("setProject and rebuild preserve complete music and all source pixels",
                       originalPixels(window.project(), originals) &&
                           musicWithoutAnchors(window.project()) == initialMusic &&
@@ -357,8 +364,23 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                 window.player().setMetronome(false);
                 view->ensureVisible(QRectF(350, 145, 45, 40), 20, 20);
                 const auto previewCount = window.player().voiceState().previewNoteOns;
+                if (!returnToEditor->isChecked())
+                    returnToEditor->click();
+                const auto beforeClick = window.player().positionTicks();
                 mouseAt(*view, QPointF(372, 163));
-                check("Real original-head mouse click seeks the actual full-staff event",
+                check("Editor click selects D4 for correction without seeking or auditioning",
+                      returnToEditor->isChecked() && pitch->isEnabled() && pitch->value() == 62 &&
+                          window.player().positionTicks() == beforeClick &&
+                          window.player().voiceState().previewNoteOns == previewCount &&
+                          enterPractice->isEnabled());
+                enterPractice->trigger();
+                details->click();
+                QApplication::processEvents();
+                check("Practice opens read-only note properties and exposes the instrument controls on request",
+                      returnToEditor->isVisible() && !pitch->isEnabled() && primaryProgram->isVisible());
+                view->ensureVisible(QRectF(350, 145, 45, 40), 20, 20);
+                mouseAt(*view, QPointF(372, 163));
+                check("Practice click on the same source note seeks the actual full-staff event",
                       window.player().positionTicks() == 960 &&
                           waitUntil([&] { return window.player().voiceState().previewNoteOns > previewCount; }));
                 check("Clicked source note auditions the chosen primary GM program",
@@ -461,6 +483,9 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                 check("Manual page selection displays the same original instead of a rendered substitute",
                       scenePixels(*view, originals[0]) && originalPixels(window.project(), originals));
                 stop->click();
+                returnToEditor->click();
+                check("Returning to the editor restores the practice menu entry",
+                      returnToEditor->isChecked() && enterPractice->isEnabled());
                 const auto saved = folder + "/original-two-page.jpp";
                 const auto beforeSave = window.project();
                 saveProject(saved, beforeSave);
@@ -660,7 +685,7 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                     window.setProject(reopenedNative, false);
                     check("Native original workflow uses real source pixels after production rebuild",
                           scenePixels(*view, sourceImage));
-                    check("Native Windows MIDI backend starts explicitly",
+                    check("Platform playback backend starts explicitly",
                           window.player().setAudioBackend(diagnosticAudioBackend()));
                     const auto firstAnchored =
                         std::find_if(native.staffPerformance->notes.begin(), native.staffPerformance->notes.end(),
@@ -687,9 +712,7 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                     metrics.insert("nativePlaybackBpm", native.score.bpm);
                     metrics.insert("nativeDurationTicks", double(native.staffPerformance->durationTicks));
                 }
-                metrics.insert(
-                    "audioEvidence",
-                    "Windows MIDI device note submission and production transport state; not an acoustic capture");
+                metrics.insert("audioEvidence", "Device note submission and production transport state only");
                 passed = true;
             }
             catch (const std::exception &exception)

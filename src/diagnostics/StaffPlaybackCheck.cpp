@@ -1,4 +1,3 @@
-#include "DiagnosticAudio.h"
 #include "platform/RuntimePaths.h"
 // Full-voice staff playback and instrument-routing checks.
 // Copyright (c) 2026 Herbert Yeung
@@ -323,7 +322,7 @@ class StaffPlaybackProbe final : public QObject
                 makeFixture();
                 checkWaves();
                 require(player_.setAudioBackend(args_.value("audio-backend") == "system"
-                                                    ? diagnosticAudioBackend()
+                                                    ? AudioBackend::WindowsMidi
                                                     : AudioBackend::SampledPiano));
                 require(player_.setGmSoundFontPath(runtimeResourceDirectory() +
                                                    "/assets/soundfonts/GeneralUser-GS.sf2"));

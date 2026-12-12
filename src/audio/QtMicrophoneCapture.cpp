@@ -208,6 +208,7 @@ void MicrophoneCapture::start(const QString &id)
         impl_->fail(trText("messages.mic.permission_denied"));
         return;
     }
+    impl_->state = State::AwaitingPermission;
     qApp->requestPermission(permission, impl_.get(),
                             [this, id, token](const QPermission &result)
                             {

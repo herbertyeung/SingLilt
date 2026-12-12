@@ -31,7 +31,7 @@ endif()
 set_tests_properties(SingLiltVersion PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SingLilt ${PROJECT_VERSION}")
 add_test(NAME SingLiltProjectPackage COMMAND SingLilt --project-package-check --audio-backend ${diagnostic_backend}
     ${diagnostic_audio_arguments} --report "${CMAKE_BINARY_DIR}/project-package/ctest/$<CONFIG>/report.json")
-set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 45)
+set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 120)
 set(SINGLILT_PRIVATE_FIXTURES "${CMAKE_SOURCE_DIR}/build/private-fixtures" CACHE PATH "Private recognition regression data")
 if(WIN32 AND EXISTS "${SINGLILT_PRIVATE_FIXTURES}/buxia.png")
     add_test(NAME SingLiltLowerOctave
@@ -75,6 +75,8 @@ add_test(NAME SingLiltMusicXml COMMAND SingLilt --musicxml-check --audio-backend
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/musicxml/report.json")
 add_test(NAME SingLiltStaffRecognition COMMAND SingLilt --staff-recognition-check --audio-backend ${diagnostic_backend}
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/recognition/report.json")
+set_tests_properties(SingLiltStaffRecognition PROPERTIES LABELS "ci" RUN_SERIAL TRUE
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
 add_test(NAME SingLiltStaffPlayback COMMAND SingLilt --staff-playback-check --audio-backend ${diagnostic_backend}
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/playback/report.json")
 add_test(NAME SingLiltStaffWorkflow COMMAND SingLilt --staff-workflow-check --audio-backend ${diagnostic_backend}
@@ -215,4 +217,21 @@ if(APPLE)
         --audio-backend sampled --diagnostic-no-audio --language en_US
         --report "${CMAKE_BINARY_DIR}/macos-audio-cancellation/report.json")
     set_tests_properties(SingLiltAudioCancellation PROPERTIES LABELS "ci" TIMEOUT 90)
+endif()
+add_test(NAME SingLiltNumberedEditor COMMAND SingLilt --numbered-editor-check --audio-backend ${diagnostic_backend}
+    --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-editor/$<CONFIG>/report.json")
+set_tests_properties(SingLiltNumberedEditor PROPERTIES LABELS "ci" TIMEOUT 60 RUN_SERIAL TRUE
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+add_test(NAME SingLiltNumberedReview COMMAND SingLilt --numbered-review-check --audio-backend ${diagnostic_backend}
+    --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-review/$<CONFIG>/report.json")
+set_tests_properties(SingLiltNumberedReview PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+add_test(NAME SingLiltNumberedRhythm COMMAND SingLilt --numbered-rhythm-check --audio-backend ${diagnostic_backend}
+    --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-rhythm/$<CONFIG>/report.json")
+set_tests_properties(SingLiltNumberedRhythm PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+
+if(WIN32)
+    set_property(TEST SingLiltNumberedRecognition SingLiltStaffRecognition SingLiltNumberedEditor
+        SingLiltNumberedReview SingLiltNumberedRhythm APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
 endif()

@@ -148,7 +148,7 @@ class BufferLock final
 
 DecodedAudio decodeAudio(const QString &path, const AudioTranscriptionOptions &options,
                          const std::shared_ptr<std::atomic_bool> &cancellation,
-                         const AudioTranscriptionProgress &progress, double *durationMetadata = nullptr)
+                         const AudioTranscriptionProgress &progress, DecodedAudio *wholeSource = nullptr)
 {
     checkCancellation(cancellation);
 #ifdef _WIN32
@@ -167,8 +167,8 @@ DecodedAudio decodeAudio(const QString &path, const AudioTranscriptionOptions &o
     PropVariantClear(&duration);
     if (!std::isfinite(sourceDuration) || sourceDuration <= 0.0 || sourceDuration > 1200.0)
         fail("messages.audio_transcription.duration_limit");
-    if (durationMetadata)
-        *durationMetadata = sourceDuration;
+    if (wholeSource)
+        wholeSource->duration = sourceDuration;
     if (options.startSeconds >= sourceDuration)
         fail("messages.audio_transcription.invalid_selection");
     DecodedAudio audio;
@@ -259,8 +259,8 @@ DecodedAudio decodeAudio(const QString &path, const AudioTranscriptionOptions &o
     {
         auto decoded = decodeLinuxAudio(path, options.startSeconds, options.endSeconds, cancellation.get());
         checkCancellation(cancellation);
-        if (durationMetadata)
-            *durationMetadata = decoded.duration;
+        if (wholeSource)
+            wholeSource->duration = decoded.duration;
         report(progress, 25, "messages.audio_transcription.progress_decode");
         return {std::move(decoded.samples), decoded.duration, decoded.start, decoded.end};
     }
@@ -271,15 +271,35 @@ DecodedAudio decodeAudio(const QString &path, const AudioTranscriptionOptions &o
 #elif defined(Q_OS_MACOS)
     DecodedAudio audio;
     audio.start = options.startSeconds;
-    try {
-        audio.samples = decodeMonoAudio(path, DecodeRate, options.startSeconds, options.endSeconds,
-                                        audio.duration, cancellation);
-    } catch (...) {
+    try
+    {
+        if (wholeSource)
+        {
+            // QAudioDecoder cannot seek. Keep one bounded mono decode for this request only.
+            if (wholeSource->samples.empty())
+                wholeSource->samples =
+                    decodeMonoAudio(path, DecodeRate, 0, 1200, wholeSource->duration, cancellation);
+            checkCancellation(cancellation);
+            audio.duration = wholeSource->duration;
+            const auto &samples = wholeSource->samples;
+            const auto offset = [&](double seconds)
+            { return std::min(samples.size(), std::size_t(std::llround(seconds * DecodeRate))); };
+            const auto first = offset(options.startSeconds);
+            const auto last = offset(options.endSeconds);
+            if (first >= last)
+                fail("messages.audio_transcription.invalid_selection");
+            audio.samples.assign(samples.begin() + first, samples.begin() + last);
+        }
+        else
+            audio.samples = decodeMonoAudio(path, DecodeRate, options.startSeconds, options.endSeconds,
+                                            audio.duration, cancellation);
+    }
+    catch (...)
+    {
         checkCancellation(cancellation);
         throw;
     }
     audio.end = std::min(options.endSeconds, audio.duration);
-    if (durationMetadata) *durationMetadata = audio.duration;
     report(progress, 25, "messages.audio_transcription.progress_decode");
     return audio;
 #else
@@ -910,7 +930,7 @@ void recognizeLyrics(AudioTranscriptionResult &result, const DecodedAudio &audio
 AudioTranscriptionResult transcribeClip(const QString &path, const AudioTranscriptionOptions &options,
                                         const std::shared_ptr<std::atomic_bool> &cancellation,
                                         const AudioTranscriptionProgress &progress, bool allowSilence = false,
-                                        double *durationMetadata = nullptr)
+                                        DecodedAudio *wholeSource = nullptr)
 {
     QElapsedTimer elapsed;
     elapsed.start();
@@ -929,7 +949,7 @@ AudioTranscriptionResult transcribeClip(const QString &path, const AudioTranscri
             options.tonic > 11)
             fail("messages.audio_transcription.invalid_selection");
         report(progress, 1, "messages.audio_transcription.progress_decode");
-        const auto audio = decodeAudio(result.sourcePath, options, cancellation, progress, durationMetadata);
+        const auto audio = decodeAudio(result.sourcePath, options, cancellation, progress, wholeSource);
         result.sourceDurationSeconds = audio.duration;
         result.selectedStartSeconds = audio.start;
         result.selectedEndSeconds = audio.end;
@@ -1111,7 +1131,8 @@ AudioTranscriptionResult transcribeAudio(const QString &path, const AudioTranscr
     AudioTranscriptionResult result;
     result.sourcePath = QFileInfo(path).absoluteFilePath();
     const bool manualLyrics = !options.lyricsText.trimmed().isEmpty();
-    double duration = 0.0;
+    DecodedAudio wholeSource;
+    const auto &duration = wholeSource.duration;
     double start = 0.0;
     std::int64_t tickOffset = 0;
     try
@@ -1139,7 +1160,7 @@ AudioTranscriptionResult transcribeAudio(const QString &path, const AudioTranscr
                         : static_cast<int>(100.0 * (start + (chunkEnd - start) * percent / 100.0) / duration);
                 progress(std::clamp(totalPercent, 0, 99), stage);
             };
-            auto chunk = transcribeClip(path, chunkOptions, cancellation, chunkProgress, true, &duration);
+            auto chunk = transcribeClip(path, chunkOptions, cancellation, chunkProgress, true, &wholeSource);
             if (chunk.cancelled)
                 throw Cancelled{};
             if (result.score.notes.empty())

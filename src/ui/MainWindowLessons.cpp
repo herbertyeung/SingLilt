@@ -6,6 +6,7 @@
 #include "AccompanimentPanel.h"
 #include "ClassroomDialog.h"
 #include "MainWindow.h"
+#include "PianoInputPanel.h"
 #include "NotationRenderer.h"
 #include "PracticeScore.h"
 #include "i18n/LanguageManager.h"
@@ -18,14 +19,14 @@ namespace singlilt
 {
 void MainWindow::openPracticeExample(bool imageOnly)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !confirmDiscard())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
         return;
     try
     {
         auto example = makePracticeScore();
         if (imageOnly)
             recognize(std::move(example.image), "practice-example.png");
-        else
+        else if (confirmDiscard())
             setProject(std::move(example));
     }
     catch (const std::exception &error)
@@ -36,6 +37,9 @@ void MainWindow::openPracticeExample(bool imageOnly)
 
 void MainWindow::openClassroom()
 {
+    if (keyboardHost_->capturing())
+        return;
+    keyboardHost_->releaseAudio();
     if (classroom_)
     {
         classroom_->show();

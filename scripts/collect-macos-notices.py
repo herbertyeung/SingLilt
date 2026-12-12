@@ -6,14 +6,38 @@ import shutil
 import subprocess
 import sys
 bundle=Path(sys.argv[1]).resolve()
-prefix=Path(subprocess.check_output(['brew','--prefix'],text=True).strip())
-installed={}
-for item in (bundle/'Contents/Frameworks').iterdir():
-    source=prefix/'lib'/item.name
-    if not source.exists():continue
-    relative=source.resolve().relative_to(prefix/'Cellar')
-    formula,version=relative.parts[:2]
-    installed[formula]=prefix/'Cellar'/formula/version
+prefix = Path(subprocess.check_output(["brew", "--prefix"], text=True).strip())
+cellar = Path(subprocess.check_output(["brew", "--cellar"], text=True).strip()).resolve()
+installed = {}
+frameworks = bundle / "Contents/Frameworks"
+plugins = bundle / "Contents/PlugIns"
+libraries = [p for p in frameworks.iterdir() if p.suffix in (".framework", ".dylib")]
+libraries.extend(plugins.rglob("*.dylib"))
+# Homebrew keeps keg-only libraries and Qt plugins outside the linked lib directory.
+kegs = [path for path in cellar.glob("*/*") if path.is_dir()]
+for item in libraries:
+    if item.is_relative_to(plugins):
+        relative = item.relative_to(plugins)
+        candidates = [Path(base) / relative for base in ("share/qt/plugins", "lib/qt/plugins", "plugins")]
+    else:
+        candidates = [Path("lib") / item.name]
+    linked = [prefix / path for path in candidates if (prefix / path).exists()]
+    matches = linked or [keg / path for keg in kegs for path in candidates if (keg / path).exists()]
+    if not matches:
+        matches = [path for path in cellar.rglob(item.name) if path.exists()]
+    roots = set()
+    for source in matches:
+        resolved = source.resolve()
+        if resolved.is_relative_to(cellar):
+            formula, version = resolved.relative_to(cellar).parts[:2]
+            roots.add(cellar / formula / version)
+    if len(roots) != 1:
+        raise RuntimeError(f"Cannot uniquely identify Homebrew origin for {item}: {roots}")
+    root = roots.pop()
+    formula = root.parent.name
+    if formula in installed and installed[formula] != root:
+        raise RuntimeError(f"Multiple versions of {formula} in bundle")
+    installed[formula] = root
 notices=bundle/'Contents/Resources/licenses/macos-runtime'
 notices.mkdir(parents=True,exist_ok=True)
 records=[]

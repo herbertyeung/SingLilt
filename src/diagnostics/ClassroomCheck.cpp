@@ -344,7 +344,7 @@ class ClassroomProbe final : public QObject
                     micReport_.insert("captured", true);
                     micReport_.insert("noiseGate", capture.noiseGate);
                     micReport_.insert("latestRms", capture.latest.rms);
-                    check("Real WASAPI microphone data arrived and stopped", true);
+                    check("Real microphone data arrived and stopped", true);
                     microphone_.record(deviceId_, MicrophoneCapture::clockSeconds() + 0.5, 0.5);
                     ++step_;
                 }

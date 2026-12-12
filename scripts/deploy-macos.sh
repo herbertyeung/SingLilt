@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app="${1:-build/bin/Release/SingLilt.app}"
 qt_bin="${QT_BIN_DIR:-$(brew --prefix qtbase)/bin}"
-"$qt_bin/macdeployqt" "$app" -always-overwrite -verbose=1
+"$qt_bin/macdeployqt" "$app" -always-overwrite -verbose=1 -libpath="$(brew --prefix)/lib"
 # Qt's deployment tool recursively closes non-system dylib dependencies too.
 python3 scripts/fix-macos-loader-paths.py "$app"
 python3 scripts/collect-macos-notices.py "$app"

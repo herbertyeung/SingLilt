@@ -10,6 +10,7 @@
 #include "storage/ProjectStore.h"
 #include "ui/MainWindow.h"
 #include "ui/ScoreView.h"
+#include <QAction>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDialog>
@@ -22,14 +23,17 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
+#include <QToolButton>
 #include <algorithm>
 #include <functional>
 #include <stdexcept>
@@ -208,6 +212,22 @@ QJsonObject staffFixture()
         QJsonObject{
             {"type", "staff"}, {"clef", "treble"}, {"keyFifths", 1}, {"minor", false}, {"monophonic", true}});
     return object;
+}
+
+QJsonObject numberedFixture()
+{
+    auto numbered = staffFixture();
+    numbered.remove("notation");
+    numbered.insert("numberedLayout", "single");
+    auto notes = numbered.value("notes").toArray();
+    for (int index = 0; index < notes.size(); ++index)
+    {
+        auto object = notes[index].toObject();
+        object.remove("staffSpelling");
+        notes[index] = object;
+    }
+    numbered.insert("notes", notes);
+    return numbered;
 }
 
 QJsonObject withFirstNote(QJsonObject score, const std::function<void(QJsonObject &)> &modify)
@@ -393,13 +413,7 @@ class StaffRecognitionProbe final : public QObject
             check("Staff mode sends a staff-specific prompt",
                   server.requests().size() == 1 && requestPrompt(server.requests().last()) ==
                                                        recognitionPrompt(640, 240, RecognitionNotation::Staff));
-            const auto content =
-                server.requests().last().value("messages").toArray()[0].toObject().value("content").toArray();
-            const auto imageUrl = content[1].toObject().value("image_url").toObject().value("url").toString();
-            const auto decoded =
-                QByteArray::fromBase64(imageUrl.mid(QStringLiteral("data:image/png;base64,").size()).toLatin1());
-            check("Request sends the original source image",
-                  QImage::fromData(decoded, "PNG").convertToFormat(QImage::Format_RGB32) == original);
+            check("Request sends the original source image", requestImage(server.requests().last()) == original);
             check("Diagnostic never sends authorization", !server.authorizationSeen());
             auto *preview = window_.findChild<QPushButton *>("cloudTaskPreview");
             check("Preview requires an explicit user action", preview && preview->isEnabled());
@@ -416,6 +430,8 @@ class StaffRecognitionProbe final : public QObject
             const auto grand = grandStaffFixture();
             testGrandStaff(server, grand);
             testCancellation(server, grand);
+            task.discard();
+            testSourceConfirmation(server);
             check("All fixture requests remain local and credential-free", !server.authorizationSeen());
             task.discard();
             passed = true;
@@ -450,6 +466,131 @@ class StaffRecognitionProbe final : public QObject
             .toObject()
             .value("text")
             .toString();
+    }
+
+    static QImage requestImage(const QJsonObject &request)
+    {
+        const auto content = request.value("messages").toArray().first().toObject().value("content").toArray();
+        const auto imageUrl = content[1].toObject().value("image_url").toObject().value("url").toString();
+        const auto decoded = QByteArray::fromBase64(imageUrl.section(',', 1).toLatin1());
+        return QImage::fromData(decoded, "PNG").convertToFormat(QImage::Format_RGB32);
+    }
+
+    void confirmSource(MockVisionServer &server, const QString &prompt, QMessageBox::StandardButton choice,
+                       const std::function<void()> &start)
+    {
+        const auto previous = server.requests().size();
+        auto &task = window_.cloudRecognitionTask();
+        bool confirmed = false;
+        bool unexpectedDialog = false;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &answer,
+                [&]
+                {
+                    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    if (!dialog)
+                        return;
+                    auto *box = qobject_cast<QMessageBox *>(dialog);
+                    if (confirmed || unexpectedDialog || !box || box->objectName() != "cloudSourceConfirmation" ||
+                        box->text() != prompt || box->iconPixmap().isNull() ||
+                        !box->informativeText().contains(server.endpoint()) || !box->button(choice) ||
+                        !box->button(choice)->isEnabled() || task.state() != TaskState::Idle ||
+                        server.requests().size() != previous)
+                    {
+                        unexpectedDialog = true;
+                        if (box && box->button(QMessageBox::Cancel))
+                            box->done(QMessageBox::Cancel);
+                        else
+                            dialog->done(QDialog::Rejected);
+                        return;
+                    }
+                    confirmed = true;
+                    box->button(choice)->click();
+                });
+        answer.start(10);
+        start();
+        // During the confirmation's nested event loop both recognizers can be idle.
+        // An accepted request must leave Idle before we can observe its completion.
+        const bool finished = waitUntil(
+            [&]
+            {
+                if (unexpectedDialog)
+                    return true;
+                if (!confirmed || window_.isRecognizing())
+                    return false;
+                return choice == QMessageBox::Cancel || task.state() != TaskState::Idle;
+            },
+            15000);
+        answer.stop();
+        check("Source preview precedes sending and any discard prompt", confirmed && !unexpectedDialog);
+        check("Recognition completes after source confirmation", finished);
+        if (choice == QMessageBox::Cancel)
+            check("Cancelling the preview sends no request", server.requests().size() == previous &&
+                                                                 task.state() == TaskState::Idle &&
+                                                                 task.image().isNull());
+        else
+            check("One successful candidate after confirmation",
+                  server.requests().size() == previous + 1 && task.state() == TaskState::Ready && task.result());
+    }
+
+    void testSourceConfirmation(MockVisionServer &server)
+    {
+        auto current = window_.project();
+        current.score.imagePath = "previous.png";
+        current.notationStyle = NotationStyle::Staff;
+        window_.setProject(current, true);
+        auto settings = window_.appSettings();
+        settings.vision.endpoint = server.endpoint();
+        settings.vision.apiKey.clear();
+        check("Configure only the local recognition service",
+              window_.applyOptions(settings, window_.optionsContext()));
+        protectedScore_ = scoreToJson(window_.project().score);
+        check("Previous staff project has unsaved changes", projectPreserved());
+        QTemporaryDir folder;
+        check("Source fixtures have a temporary directory", folder.isValid());
+        auto &task = window_.cloudRecognitionTask();
+        auto retryBlank = [&](const QString &name, const QImage &image, QMessageBox::StandardButton choice)
+        {
+            const auto path = folder.filePath(name);
+            check("Save local recognition fixture", image.save(path));
+            server.respondWith(numberedFixture());
+            confirmSource(server, trText("ui.cloud.retry").arg(name), choice, [&] { window_.openFile(path); });
+            if (choice == QMessageBox::Yes)
+                check("Retry request and candidate use the same numbered image " + name,
+                      requestImage(server.requests().last()) == image &&
+                          requestPrompt(server.requests().last()) ==
+                              recognitionPrompt(image.width(), image.height()) &&
+                          task.image().convertToFormat(QImage::Format_RGB32) == image &&
+                          task.result()->score.imagePath == path.toStdString() && !task.result()->staffNotation);
+        };
+        QImage first(640, 240, QImage::Format_RGB32);
+        first.fill(Qt::white);
+        retryBlank("failed-B.png", first, QMessageBox::Cancel);
+        check("Cancelling B preserves unsaved A", projectPreserved());
+        retryBlank("failed-B.png", first, QMessageBox::Yes);
+        check("Successful B stays unapplied over unsaved A", projectPreserved());
+        task.discard();
+
+        auto *menu = window_.findChild<QAction *>("menuRecognize");
+        check("Current score recognition action exists", menu && menu->isEnabled());
+        server.respondWith(staffFixture());
+        const auto prompt = trText("ui.cloud.current").arg("previous.png");
+        confirmSource(server, prompt, QMessageBox::Cancel, [&] { menu->trigger(); });
+        confirmSource(server, prompt, QMessageBox::Yes, [&] { menu->trigger(); });
+        check("Menu sends A with the staff prompt and retains unsaved A",
+              requestImage(server.requests().last()) == current.image &&
+                  requestPrompt(server.requests().last()) ==
+                      recognitionPrompt(640, 240, RecognitionNotation::Staff) &&
+                  task.result()->staffNotation && task.result()->score.imagePath == current.score.imagePath &&
+                  task.image() == current.image && projectPreserved());
+        task.discard();
+
+        window_.setProject(Project{});
+        QImage second(800, 300, QImage::Format_RGB32);
+        second.fill(QColor(230, 244, 255));
+        retryBlank("failed-C.png", second, QMessageBox::Yes);
+        check("C stays unapplied over an empty workspace", window_.project().score.notes.empty());
+        task.discard();
     }
 
     void testValidation(MockVisionServer &server, const QJsonObject &fixture)
@@ -527,18 +668,7 @@ class StaffRecognitionProbe final : public QObject
                                                           task.result()->staffBass && task.result()->staffMinor &&
                                                           task.result()->staffKeyFifths == -3 &&
                                                           midiPitch(task.result()->score.notes[0], 0) == 48);
-        auto numbered = fixture;
-        numbered.remove("notation");
-        numbered.insert("numberedLayout", "single");
-        auto notes = numbered.value("notes").toArray();
-        for (int index = 0; index < notes.size(); ++index)
-        {
-            auto object = notes[index].toObject();
-            object.remove("staffSpelling");
-            notes[index] = object;
-        }
-        numbered.insert("notes", notes);
-        server.respondWith(numbered);
+        server.respondWith(numberedFixture());
         task.discard();
         VisionConfig config;
         config.endpoint = server.endpoint();
@@ -597,6 +727,16 @@ class StaffRecognitionProbe final : public QObject
         auto *table = dialog->findChild<QTableWidget *>("previewNotes");
         auto *summary = dialog->findChild<QLabel *>("previewSummary");
         auto *view = static_cast<ScoreView *>(dialog->findChild<QGraphicsView *>("previewScoreView"));
+        auto *details = dialog->findChild<QToolButton *>("previewDetailsToggle");
+        QApplication::processEvents();
+        check("Recognition preview gives the score the available width by default",
+              details && details->isVisible() && !table->isVisible() && view->width() >= dialog->width() * .9);
+        check("Score-first preview screenshot is saved",
+              dialog->grab().save(QFileInfo(reportPath_).absolutePath() + "/score-first-preview.png"));
+        details->click();
+        QApplication::processEvents();
+        check("Note details are visible when requested and keep the larger pane for the score",
+              table->isVisible() && view->width() > table->width());
         check("Grand-staff preview lists every full-performance event",
               table && table->rowCount() == int(performance.notes.size()) && table->columnCount() == 8 &&
                   table->horizontalHeaderItem(1)->text() == trText("ui.preview.performance.column_staff") &&

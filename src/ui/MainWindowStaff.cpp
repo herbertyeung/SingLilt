@@ -155,7 +155,20 @@ void MainWindow::selectStaffNote(int index)
         if (!linked || current == notes.end())
         {
             selectNote(-1, false);
-            setStatus("ui.staff.numbered_unlinked_tip");
+            const auto &measures = project_.score.writtenMeasures;
+            auto measure = measures.end();
+            if (current != notes.end())
+                measure = std::find_if(measures.begin(), measures.end(),
+                                       [&](const WrittenMeasure &bar)
+                                       {
+                                           return current->startTick >= bar.startTick &&
+                                                  current->startTick < bar.startTick + bar.durationTicks;
+                                       });
+            if (measure != measures.end())
+                setStatus("ui.staff.numbered_read_only_measure",
+                          {QString::number(measure - measures.begin() + 1)});
+            else
+                setStatus("ui.staff.numbered_unlinked_tip");
             if (current != notes.end() && !correctionMode_ && !player_.isPlaying() && !originalAudio_.isPlaying())
                 auditionStaffNote(*current);
             return;
@@ -598,7 +611,8 @@ void MainWindow::refreshStaffNoteInspector()
     if (auto *remove = staffNoteEditor_->findChild<QPushButton *>("staffNoteDelete"))
         remove->setEnabled(editable && !staffNoteEditor_->hasDraft() &&
                            project_.staffPerformance->notes.size() > 1);
-    inspectorScroll_->setVisible(correctionMode_ || (original && selection));
+    if (!numberedEditorActive())
+        inspectorScroll_->setVisible(correctionMode_ || (original && selection));
 }
 
 void MainWindow::previewStaffInspectorNote(const StaffPerformanceNote &before, const StaffPerformanceNote &note)
@@ -843,12 +857,17 @@ void MainWindow::refreshNotationControls()
         field->setEnabled(!fullScore);
     programA_->setEnabled(true);
     programB_->setEnabled(true);
+    programB_->setVisible(!project_.numberedComposition);
+    if (auto *label = findChild<QLabel *>("programBLabel"))
+        label->setVisible(!project_.numberedComposition);
     for (QWidget *field : std::initializer_list<QWidget *>{accentBeats_})
         field->setToolTip(fullScore ? trText("ui.staff.preserved_performance") : QString{});
     for (QWidget *field : std::initializer_list<QWidget *>{programA_, programB_})
         field->setToolTip(fullScore ? trText("ui.staff.instrument_tip") : QString{});
     if (auto *label = findChild<QLabel *>("programALabel"))
-        bindText(label, fullScore ? "ui.staff.primary_instrument" : "ui.transport.program_a");
+        bindText(label, project_.numberedComposition ? "ui.editor.shared_sound"
+                        : fullScore                  ? "ui.staff.primary_instrument"
+                                                     : "ui.transport.program_a");
     if (auto *label = findChild<QLabel *>("programBLabel"))
         bindText(label, fullScore ? "ui.staff.other_instrument" : "ui.transport.program_b");
     velocity_->setToolTip(trText(fullScore ? "ui.staff.preserved_performance" : "ui.option.velocity_tip"));
@@ -882,8 +901,15 @@ void MainWindow::refreshNotationControls()
         }
     }
     if (auto *repeats = findChild<QAction *>("menuRepeats"))
-        repeats->setEnabled(!fullScore);
+        repeats->setEnabled(!fullScore && !project_.numberedComposition);
+    if (auto *repeat = findChild<QPushButton *>("inspectorRepeats"))
+        repeat->setEnabled(!fullScore && !project_.numberedComposition);
     notationStyle_->setEnabled(project_.generatedNotation);
+    const bool imageViews = canReflowNumberedImage();
+    notationStyle_->setVisible(!imageViews);
+    const QSignalBlocker imageViewBlock(numberedImageView_);
+    numberedImageView_->setVisible(imageViews);
+    numberedImageView_->setCurrentIndex(numberedImageReflow_ ? 1 : 0);
     notationStyle_->setCurrentIndex(project_.generatedNotation
                                         ? notationStyle_->findData(int(project_.notationStyle))
                                         : notationStyle_->findData(-1));
@@ -895,12 +921,18 @@ void MainWindow::refreshNotationControls()
     if (auto *action = findChild<QAction *>("menuNumberedView"))
         action->setEnabled(project_.generatedNotation && !project_.staffPerformance);
     if (auto *action = findChild<QAction *>("menuStaffView"))
-        action->setEnabled(project_.generatedNotation);
+        action->setEnabled(project_.generatedNotation && !project_.numberedComposition);
     notationStyle_->setToolTip(trText(project_.generatedNotation ? "ui.staff.view_tip" : "ui.staff.original_tip"));
 }
 
 void MainWindow::setNotationStyle(NotationStyle style)
 {
+    if (project_.numberedComposition)
+    {
+        setStatus("ui.editor.composition_numbered");
+        refreshNotationControls();
+        return;
+    }
     if (project_.staffImagePlayback || !project_.generatedNotation || busy_ || audioLoading_ ||
         notePreviewLoading_ || !resolveNoteDraft())
     {
@@ -939,7 +971,7 @@ void MainWindow::setNotationStyle(NotationStyle style)
 
 void MainWindow::importMusicXml(const QString &path, int trackIndex)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !confirmDiscard())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
         return;
     try
     {
@@ -1015,6 +1047,8 @@ void MainWindow::importMusicXml(const QString &path, int trackIndex)
         candidate.processing.insert("musicXmlStaff", track.staff);
         candidate.processing.insert("musicXmlVoice", track.voice);
         projectToJson(candidate);
+        if (!confirmDiscard())
+            return;
         setProject(std::move(candidate), true);
         setStatus("ui.staff.imported", {QString::number(project_.staffPerformance->notes.size())});
     }

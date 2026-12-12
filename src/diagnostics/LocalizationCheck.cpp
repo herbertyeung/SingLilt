@@ -284,7 +284,8 @@ void runLocalizationCheck(MainWindow &window, LanguageManager &languages, const 
                              if (auto *backend = window.findChild<QComboBox *>("audioBackend"))
                              {
                                  QSignalBlocker blocker(backend);
-                                 backend->setCurrentIndex(1);
+                                 backend->setCurrentIndex(backend->findData(
+                                     diagnosticAudioBackend() == AudioBackend::WindowsMidi ? 1 : 0));
                              }
                              state->stage = 1;
                              if (state->report["audioOutputTested"].toBool())

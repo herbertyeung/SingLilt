@@ -56,24 +56,24 @@ void ThemeManager::applyPalette()
 {
     const bool dark = isDark();
     QPalette palette;
-    palette.setColor(QPalette::Window, QColor(dark ? "#182130" : "#F2F5FA"));
-    palette.setColor(QPalette::Base, QColor(dark ? "#111827" : "#FFFFFF"));
-    palette.setColor(QPalette::AlternateBase, QColor(dark ? "#223044" : "#EDF2FA"));
-    palette.setColor(QPalette::Button, QColor(dark ? "#263449" : "#FFFFFF"));
-    const QColor text(dark ? "#E7EDF6" : "#172B4D");
+    palette.setColor(QPalette::Window, QColor(dark ? "#202523" : "#F4F4EF"));
+    palette.setColor(QPalette::Base, QColor(dark ? "#191E1C" : "#FCFCF9"));
+    palette.setColor(QPalette::AlternateBase, QColor(dark ? "#2A312F" : "#EBEEE8"));
+    palette.setColor(QPalette::Button, QColor(dark ? "#303835" : "#FCFCF9"));
+    const QColor text(dark ? "#E6EBE6" : "#272D2B");
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText, QPalette::ToolTipText})
         palette.setColor(role, text);
     palette.setColor(QPalette::ToolTipBase, palette.color(QPalette::Base));
     palette.setColor(QPalette::Highlight, QColor(dark ? "#79AAFF" : "#2463EB"));
     palette.setColor(QPalette::Accent, palette.color(QPalette::Highlight));
     palette.setColor(QPalette::HighlightedText, QColor(dark ? "#0B1423" : "#FFFFFF"));
-    palette.setColor(QPalette::PlaceholderText, QColor(dark ? "#A0AEC2" : "#627389"));
-    palette.setColor(QPalette::Mid, QColor(dark ? "#44556E" : "#CED8E5"));
-    palette.setColor(QPalette::Midlight, QColor(dark ? "#0F1724" : "#E6ECF3"));
-    palette.setColor(QPalette::Light, QColor(dark ? "#3A4A62" : "#FFFFFF"));
-    palette.setColor(QPalette::Dark, QColor(dark ? "#0B1220" : "#AABAD1"));
-    palette.setColor(QPalette::Shadow, QColor(dark ? "#060B13" : "#71839B"));
-    palette.setColor(QPalette::Link, QColor(dark ? "#66D9C0" : "#0E8174"));
+    palette.setColor(QPalette::PlaceholderText, QColor(dark ? "#AFBAB4" : "#58635D"));
+    palette.setColor(QPalette::Mid, QColor(dark ? "#4C5852" : "#CBD2CB"));
+    palette.setColor(QPalette::Midlight, QColor(dark ? "#171C1A" : "#E3E7DF"));
+    palette.setColor(QPalette::Light, QColor(dark ? "#3F4A44" : "#FFFFFF"));
+    palette.setColor(QPalette::Dark, QColor(dark ? "#121615" : "#A4B1A8"));
+    palette.setColor(QPalette::Shadow, QColor(dark ? "#0E1110" : "#697970"));
+    palette.setColor(QPalette::Link, QColor(dark ? "#96D7C5" : "#345F55"));
     palette.setColor(QPalette::LinkVisited, QColor(dark ? "#F1B87B" : "#D26019"));
     palette.setColor(QPalette::BrightText, QColor(dark ? "#FF9C9C" : "#B3261E"));
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})

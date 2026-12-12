@@ -6,6 +6,20 @@ case "$mode" in
  run|--debug|--logs|--telemetry|--verify) ;;
  *) echo "Usage: $0 [run|--debug|--logs|--telemetry|--verify]" >&2; exit 2 ;;
 esac
+case "$(uname -s)" in
+ Darwin) ;;
+ Linux)
+  [[ "$mode" == run ]] || { echo "Only run is supported on Linux" >&2; exit 2; }
+  ./scripts/build-linux.sh Release
+  exec ./build/bin/Release/SingLilt
+  ;;
+ MINGW*|MSYS*|CYGWIN*)
+  [[ "$mode" == run ]] || { echo "Only run is supported on Windows" >&2; exit 2; }
+  pwsh.exe -NoProfile -File scripts/build.ps1 -Configuration Release -CiTests
+  exec ./build/bin/Release/SingLilt.exe
+  ;;
+ *) echo "Unsupported desktop platform" >&2; exit 2 ;;
+esac
 ./scripts/build-macos.sh
 app="$(pwd)/build/bin/Release/SingLilt.app"
 # Relinking restores development library paths and invalidates the bundle seal.

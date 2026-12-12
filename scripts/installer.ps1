@@ -38,11 +38,13 @@ if (-not (Test-Path -LiteralPath $Compiler)) { throw 'Run scripts/setup-installe
 if (-not $OutputDirectory) { $OutputDirectory = Split-Path -Parent $payload }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
-$name = "SingLilt-$($manifest.version)-win-x64-$($manifest.edition)-setup.exe"
+$variant = $manifest.edition
+if ($manifest.PSObject.Properties['pianoIncluded'] -and $manifest.pianoIncluded) { $variant += '-piano' }
+$name = "SingLilt-$($manifest.version)-win-x64-$variant-setup.exe"
 $installer = Join-Path $output $name
 if (Test-Path -LiteralPath $installer) { throw "Installer already exists: $installer" }
 Invoke-NativeCommand $Compiler @("/DPayloadDir=$payload", "/DAppVersion=$($manifest.version)",
-    "/DEdition=$($manifest.edition)", "/DOutputDir=$output", "$root/packaging/SingLilt.iss")
+    "/DEdition=$variant", "/DOutputDir=$output", "$root/packaging/SingLilt.iss")
 $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $name" | Set-Content -LiteralPath "$installer.sha256" -Encoding ascii
 Write-Output "INSTALLER=$installer"
