@@ -12,6 +12,7 @@
 #include "domain/NumberedEditing.h"
 #include "domain/NumberedComposition.h"
 #include "application/NumberedCompositionEditing.h"
+#include "application/PianoTranscription.h"
 #include "domain/Timeline.h"
 
 #include <algorithm>
@@ -34,6 +35,134 @@ void check(bool result, const std::string &message)
 void near(double actual, double expected, const std::string &message)
 {
     check(std::abs(actual - expected) < 0.000001, message);
+}
+
+void pianoTakeMelody()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    score.tonic = 2;
+    const PianoRecordedNote notes[]{{63, 96000, 108000}, {61, 60000, 84000}};
+    const auto composition = transcribePianoTake(notes, score, 120);
+    check(composition.voices.size() == 1, "Separated piano notes form one voice");
+    const auto &voice = composition.voices.front().notes;
+    check(voice.size() == 3 && voice[0].durationTicks == 480 && voice[1].degree == 0 &&
+              voice[1].durationTicks == 240 && voice[2].durationTicks == 240,
+          "Trim leading silence, quantize holds, and retain the internal pause");
+    check(voice[0].degree == 7 && voice[0].octave == -1 && voice[0].accidental == 0 && voice[2].degree == 1 &&
+              voice[2].accidental == 1,
+          "Spell the recorded pitches relative to the project key");
+    const auto plan = compositionPlaybackPlan(score, composition);
+    check(plan.events.size() == 2 && plan.events[0].startTick == 0 && plan.events[0].midiPitch == 61 &&
+              plan.events[1].startTick == 720 && plan.events[1].midiPitch == 63,
+          "The resulting numbered notes play at the captured pitches and onsets");
+}
+
+void pianoTakeChords()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const PianoRecordedNote notes[]{{60, 400, 24400}, {67, 0, 12000}, {72, 6000, 18000}};
+    const auto composition = transcribePianoTake(notes, score, 120);
+    const PianoRecordedNote reversed[]{{72, 6000, 18000}, {67, 0, 12000}, {60, 400, 24400}};
+    check(composition == transcribePianoTake(reversed, score, 120), "Chord transcription ignores release order");
+    check(composition.voices.size() == 3, "Overlapping held pitches keep independent voices");
+    const auto plan = compositionPlaybackPlan(score, composition);
+    check(plan.events.size() == 3 && plan.events[0].startTick == 0 && plan.events[0].durationTicks == 240 &&
+              plan.events[0].midiPitch == 67 && plan.events[1].startTick == 0 &&
+              plan.events[1].durationTicks == 480 && plan.events[1].midiPitch == 60 &&
+              plan.events[2].startTick == 120 && plan.events[2].midiPitch == 72,
+          "Quantized simultaneous onsets and overlapping notes keep every pitch and hold");
+}
+
+void pianoTakePitchRange()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    std::vector<PianoRecordedNote> keyboard;
+    for (int midi = 21; midi <= 108; ++midi)
+    {
+        const auto onset = std::uint64_t(midi - 21) * 6000;
+        keyboard.push_back({midi, onset, onset + 6000});
+    }
+    for (int tonic = 0; tonic < 12; ++tonic)
+    {
+        score.tonic = tonic;
+        const auto composition = transcribePianoTake(keyboard, score, 120);
+        check(composition.voices.size() == 1, "A chromatic run remains one voice");
+        const auto &written = composition.voices.front().notes;
+        check(written.size() == keyboard.size(), "All 88 piano keys generate one note each");
+        for (std::size_t i = 0; i < written.size(); ++i)
+            check(written[i].octave >= -4 && written[i].octave <= 4 &&
+                      midiPitch(written[i], tonic) == keyboard[i].midi,
+                  "Every piano key has a pitch-preserving spelling accepted by .jpp");
+    }
+}
+
+void pianoTakeRhythm()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const PianoRecordedNote notes[]{{60, 0, 30000}, {62, 90000, 108000}};
+    const auto composition = transcribePianoTake(notes, score, 120);
+    check(composition.voices.size() == 1, "A tied hold remains one voice");
+    const auto &voice = composition.voices.front().notes;
+    check(voice.size() == 6 && voice[0].durationTicks == 480 && voice[0].tieToNext &&
+              voice[1].durationTicks == 120 && voice[2].degree == 0 && voice[2].durationTicks == 960 &&
+              voice[3].degree == 0 && voice[3].durationTicks == 240 && voice[4].durationTicks == 120 &&
+              voice[4].tieToNext && voice[5].durationTicks == 240,
+          "Nonstandard holds and the barline get readable tied values and rests");
+    const auto plan = compositionPlaybackPlan(score, composition);
+    check(plan.events.size() == 2 && plan.events[0].durationTicks == 600 && plan.events[1].startTick == 1800 &&
+              plan.events[1].durationTicks == 360,
+          "Rhythm splits do not retrigger notes during playback");
+}
+
+void pianoTakeRoundingAndLimits()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const PianoRecordedNote melody[]{{60, 0, 1}, {64, 3600, 13200}, {65, 13200, 19200}};
+    const auto composition = transcribePianoTake(melody, score, 120);
+    check(composition.voices.size() == 1, "Quantization does not invent an overlap between separated grid onsets");
+    const auto plan = compositionPlaybackPlan(score, composition);
+    check(plan.events.size() == 3 && plan.events[0].durationTicks == 120 && plan.events[1].durationTicks == 120 &&
+              plan.events[2].startTick == 240,
+          "A fast tap keeps one subdivision without hiding a later note");
+
+    const auto rejected = [&](std::span<const PianoRecordedNote> take, int grid)
+    {
+        try
+        {
+            transcribePianoTake(take, score, grid);
+            return false;
+        }
+        catch (const std::invalid_argument &)
+        {
+            return true;
+        }
+        catch (const std::length_error &)
+        {
+            return true;
+        }
+    };
+    const PianoRecordedNote invalidPitch[]{{128, 0, 1}};
+    const PianoRecordedNote unstorablePitch[]{{0, 0, 1}};
+    const PianoRecordedNote invalidTime[]{{60, 1, 0}};
+    const PianoRecordedNote tooLong[]{{60, 0, std::numeric_limits<std::uint64_t>::max()}};
+    check(rejected({}, 120) && rejected(invalidPitch, 120) && rejected(unstorablePitch, 120) &&
+              rejected(invalidTime, 120) && rejected(melody, 7),
+          "Reject invalid recording inputs");
+    check(rejected(tooLong, 120), "Reject recordings that exceed the score's bounds without overflow");
+    std::vector<PianoRecordedNote> chord;
+    for (int pitch = 60; pitch <= 68; ++pitch)
+        chord.push_back({pitch, 0, 12000});
+    check(rejected(chord, 120), "Reject takes requiring more voices instead of truncating polyphony");
 }
 
 void numberedEditing()
@@ -97,6 +226,214 @@ singlilt::Note note(int degree, int ticks = singlilt::TicksPerQuarter)
     result.degree = degree;
     result.durationTicks = ticks;
     return result;
+}
+
+void pianoHeldNotes()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    PianoRecordedNote playing[]{{72, 48000, 72000, true}, {60, 60000, 72000, true}, {64, 72000, 72000, true}};
+    std::vector<PianoHeldNote> held;
+    const auto take = transcribePianoTake(playing, score, 120, &held);
+    check(take.voices.size() == 3 && held.size() == 3, "An unreleased key remains active at the capture boundary");
+    check(held[0].voiceId == take.voices[0].id && held[0].midi == 72 && held[0].startTick == 0 &&
+              held[0].endTick == 480 && held[1].voiceId == take.voices[1].id && held[1].midi == 60 &&
+              held[1].startTick == 240 && held[1].endTick == 480 && held[2].startTick == 480 &&
+              held[2].endTick == 600,
+          "Live key highlights use the take's quantized clock and minimum duration");
+    for (auto &key : playing)
+        key.held = false;
+    const auto finished = transcribePianoTake(playing, score, 120, &held);
+    check(held.empty() && finished == transcribePianoTake(playing, score, 120),
+          "Released keys leave no highlights and preserve completed transcription");
+}
+
+void pianoHandRouting()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const PianoRecordedNote left{72, 0, 12000, false, PianoHand::Left};
+    const PianoRecordedNote right{48, 12000, 24000, false, PianoHand::Right};
+    const auto onlyLeft = transcribePianoTake({&left, 1}, score, 120);
+    check(onlyLeft.voices.size() == 2 && onlyLeft.voices[0].hand == PianoHand::Right &&
+              onlyLeft.voices[0].notes.empty() && onlyLeft.voices[1].hand == PianoHand::Left &&
+              onlyLeft.voices[1].notes.front().octave == 1,
+          "Left-hand solo leaves the melody row available even when the pitch is high");
+    const PianoRecordedNote alternating[]{
+        left, right, {60, 24000, 36000, false, PianoHand::Left}, {60, 24000, 36500, true, PianoHand::Right}};
+    std::vector<PianoHeldNote> held;
+    const auto both = transcribePianoTake(alternating, score, 120, &held);
+    check(both.voices.size() == 2 && both.voices[0].notes[0].degree == 0 &&
+              both.voices[0].notes[0].durationTicks == 240 && both.voices[0].notes[1].octave == -1 &&
+              both.voices[1].notes[1].degree == 0 && held.size() == 1 && held.front().voiceId == 1,
+          "Alternating hands share one clock and equal pitches stay on their own hands");
+    const auto plan = compositionPlaybackPlan(score, both);
+    check(plan.events.size() == 4 && plan.events[0].midiPitch == 72 && plan.events[1].midiPitch == 48 &&
+              plan.events[2].startTick == 480 && plan.events[3].startTick == 480,
+          "Hand routing preserves the sounding sequence");
+    const PianoRecordedNote legato[]{{60, 0, 12500, false, PianoHand::Right}, right};
+    const auto melody = transcribePianoTake(legato, score, 120);
+    check(melody.voices.size() == 1 && melody.voices[0].notes.size() == 2,
+          "A short overlap at a grid boundary does not push melody notes into another voice");
+    const PianoRecordedNote chord[]{
+        left, {60, 0, 24000, false, PianoHand::Right}, {64, 0, 12000, false, PianoHand::Right}};
+    const auto harmony = transcribePianoTake(chord, score, 120);
+    check(harmony.voices.size() == 3 && harmony.voices[0].hand == PianoHand::Right &&
+              harmony.voices[1].hand == PianoHand::Left && harmony.voices[2].hand == PianoHand::Right &&
+              compositionPlaybackPlan(score, harmony).events.size() == 3,
+          "Extra notes of a chord never borrow the opposite hand");
+}
+
+void pianoHandInsertion()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const NumberedComposition original{{{7, "Lead", {note(2)}}, {4, "Bass", {note(5)}}}, 9};
+    const PianoRecordedNote input[]{{72, 0, 12000, false, PianoHand::Left},
+                                    {48, 0, 12000, false, PianoHand::Right}};
+    const auto take = transcribePianoTake(input, score, 120);
+    const auto once = insertPianoTake(score, original, 4, 0, take);
+    const auto twice = insertPianoTake(score, once, 4, 240, take);
+    check(twice.voices.size() == 2 && twice.voices[0].id == 7 && twice.voices[1].id == 4 &&
+              twice.voices[0].notes[0].octave == -1 && twice.voices[1].notes[0].octave == 1 &&
+              twice.voices[0].notes[1].octave == -1 && twice.voices[1].notes[1].octave == 1 &&
+              twice.voices[0].notes.back().degree == 2 && twice.voices[1].notes.back().degree == 5,
+          "Repeated takes reuse both hands even when the lower voice is active");
+    const auto solo = transcribePianoTake({input, 1}, score, 120);
+    const auto inserted = insertPianoTake(score, original, 7, 0, solo);
+    check(inserted.voices.size() == 2 && inserted.voices[0].notes.front().degree == 0 &&
+              inserted.voices[1].notes.front().octave == 1,
+          "Inserting a left-hand solo reserves the corresponding time in the melody");
+    const PianoRecordedNote chord[]{{60, 0, 12000, false, PianoHand::Right},
+                                    {67, 480, 12000, false, PianoHand::Right}};
+    const auto right = transcribePianoTake(chord, score, 120);
+    check(right.voices.size() == 2 && right.voices[0].notes[0].degree == 5 &&
+              right.voices[1].notes[0].degree == 1 && right.voices[1].hand == PianoHand::Right,
+          "Slightly staggered chord tones stack in pitch order within the right hand");
+    auto moved = transcribePianoTake({input + 1, 1}, score, 120);
+    const int newId = addNumberedVoice(moved, "New");
+    moveNumberedVoice(moved, newId, -1);
+    const auto restored = insertPianoTake(score, moved, newId, 0, take);
+    check(restored.voices.size() == 2 && restored.voices[0].id == 1 &&
+              restored.voices[0].notes.back().octave == -1 && restored.voices[1].id == newId,
+          "Hand identity survives promotion of a right-hand solo and manual voice reordering");
+    const NumberedComposition empty{{{1, "Lead", {}}}, 2};
+    const auto upper = insertPianoTake(score, empty, 1, 0, right);
+    const auto split = insertPianoTake(score, upper, 1, 240, take);
+    const auto repeated = insertPianoTake(score, split, 1, 480, right);
+    check(repeated.voices.size() == 3 && repeated.voices[1].hand == PianoHand::Left &&
+              repeated.voices[2].id == upper.voices[1].id && repeated.voices[2].hand == PianoHand::Right &&
+              compositionPlaybackPlan(score, repeated).events.size() == 6,
+          "A new left hand moves the right-hand chord part intact and later chords reuse it");
+}
+
+void pianoInsertVoices()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    auto sustained = note(4, 960);
+    sustained.lyric = "held";
+    sustained.dynamicLevel = 4;
+    sustained.accent = sustained.tieToNext = true;
+    sustained.openingParenthesis = sustained.closingParenthesis = true;
+    auto first = note(1);
+    first.tieToNext = true;
+    const NumberedComposition original{{{4, "Bass", {sustained, note(4)}}, {7, "Lead", {first, note(1)}}}, 9};
+    const PianoRecordedNote chord[]{{67, 0, 12000}, {60, 0, 24000}};
+    const auto take = transcribePianoTake(chord, score, 120);
+    const auto inserted = insertPianoTake(score, original, 7, 480, take);
+    check(inserted.voices.size() == 3 && inserted.nextId == 10 && inserted.voices[2].id == 9 &&
+              inserted.voices[1].name == "Lead" && original.voices.size() == 2 &&
+              original.voices[1].notes[0] == first,
+          "Insert targets the selected voice and allocates a fresh ID without modifying the original");
+    const auto &lead = numberedVoice(inserted, 7).notes;
+    check(lead.size() == 4 && !lead[0].tieToNext && lead[1].degree == 5 && lead[1].durationTicks == 240 &&
+              lead[2].degree == 0 && lead[2].durationTicks == 240 && lead[3] == original.voices[1].notes.back(),
+          "The shorter take lane pads to the longest release before the original suffix");
+    const auto &bass = numberedVoice(inserted, 4).notes;
+    check(bass.size() == 4 && bass[0].durationTicks == 480 && !bass[0].tieToNext && bass[0].lyric == "held" &&
+              bass[0].openingParenthesis && !bass[0].closingParenthesis && bass[1].degree == 0 &&
+              bass[1].durationTicks == 480 && bass[2].durationTicks == 480 && bass[2].tieToNext &&
+              bass[2].lyric.empty() && !bass[2].accent && !bass[2].openingParenthesis &&
+              bass[2].closingParenthesis,
+          "An interrupted note resumes after the gap without duplicating lyrics or attack markings");
+    const auto plan = compositionPlaybackPlan(score, inserted);
+    check(plan.events.size() == 6 && plan.events[2].startTick == 480 && plan.events[2].midiPitch == 67 &&
+              plan.events[3].startTick == 480 && plan.events[3].midiPitch == 60 &&
+              plan.events[4].startTick == 960 && plan.events[4].durationTicks == 960 &&
+              plan.events[5].startTick == 960 && plan.events[5].midiPitch == 60,
+          "The added voice attacks with the active lane and both original parts resume at the same tick");
+}
+
+void pianoInsertTiming()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    const NumberedComposition blank{{{1, "Piano", {}}}, 2};
+    const PianoRecordedNote held[]{{60, 0, 30000}};
+    const auto take = transcribePianoTake(held, score, 120);
+    for (int pickup : {0, 480})
+    {
+        score.pickupTicks = pickup;
+        const int cursor = (pickup ? pickup : 1920) - 120;
+        check(canInsertPianoTake(score, blank), "Uniform scores allow recording with or without a pickup");
+        const auto inserted = insertPianoTake(score, blank, 1, cursor, take);
+        const auto &notes = inserted.voices.front().notes;
+        const auto onset = std::find_if(notes.begin(), notes.end(), [](const Note &n) { return n.degree != 0; });
+        check(onset != notes.end() && onset->durationTicks == 120 && onset->tieToNext && !notes.back().tieToNext,
+              "Inserted holds split at the destination barline");
+        const auto plan = compositionPlaybackPlan(score, inserted);
+        check(plan.events.size() == 1 && plan.events.front().startTick == cursor &&
+                  plan.events.front().durationTicks == 600 && plan.durationTicks == cursor + 600,
+              "Leading silence and existing ties preserve one attack at the chosen cursor");
+    }
+}
+
+void pianoInsertLimits()
+{
+    using namespace singlilt;
+    Score score;
+    NumberedComposition original{{{1, "Existing", {note(1)}}}, 2};
+    const NumberedComposition take{{{1, "Piano", {note(2)}}}, 2};
+    const auto rejected = [&](std::int64_t tick, const NumberedComposition &clip, const char *reason)
+    {
+        try
+        {
+            insertPianoTake(score, original, 1, tick, clip);
+            return false;
+        }
+        catch (const std::logic_error &error)
+        {
+            return std::string(error.what()) == reason;
+        }
+    };
+    check(rejected(-1, take, "ui.editor.piano_invalid_take") && rejected(0, {}, "ui.editor.piano_invalid_take") &&
+              rejected(std::numeric_limits<std::int64_t>::max(), take, "ui.editor.piano_take_too_long"),
+          "Invalid clips and cursor overflow are rejected before insertion");
+    original.structure.measures.push_back({1});
+    check(!canInsertPianoTake(score, original) && rejected(0, take, "ui.editor.structure_unavailable"),
+          "Structured scores are refused before recording");
+    original.structure = {};
+    score.repeats = {{0, 1, 2}};
+    check(!canInsertPianoTake(score, original), "Note-index repeats cannot silently move during recording");
+    score.repeats.clear();
+    original.voices.front().notes.assign(MaximumEditorBars, note(1, 1920));
+    check(rejected(0, take, "ui.editor.piano_take_too_long"), "The shifted suffix must fit the editor");
+    original.voices.front().notes.assign(MaximumScoreNotes, note(1, 1));
+    check(rejected(0, take, "ui.editor.piano_take_too_long"), "Original and inserted notes share one note limit");
+    original.voices.front().notes.clear();
+    while (original.voices.size() < MaximumNumberedVoices)
+        addNumberedVoice(original, "Track");
+    auto chord = take;
+    addNumberedVoice(chord, "Bass");
+    chord.voices.back().notes.push_back(note(1));
+    check(rejected(0, chord, "ui.editor.piano_too_many_voices"),
+          "A take cannot silently discard notes when the existing score is out of voices");
 }
 
 void numberedMeasureRests()
@@ -164,6 +501,69 @@ void numberedMeasureRests()
     score.notes[0].staccato = true;
     check(replaceNumberedBarWithRest(score, 1) && score.notes[0].staccato && !score.notes[2].staccato,
           "The surviving onset keeps staccato but the restarted suffix does not duplicate it");
+}
+
+void numberedRestRepeats()
+{
+    using namespace singlilt;
+    Score original;
+    for (int degree : {1, 2, 3})
+        for (int beat = 0; beat < 4; ++beat)
+            original.notes.push_back(note(degree));
+
+    auto score = original;
+    score.repeats = {{4, 8, 2}};
+    check(replaceNumberedTimeWithRest(score, 0, 1920) && score.repeats.front() == RepeatSection{1, 5, 2},
+          "Collapsing the first bar shifts both boundaries of a later repeat");
+    const auto timeline = buildTimeline(score);
+    check(timeline.valid() && timeline.events.size() == 13 && timeline.durationTicks == 7680 &&
+              !timeline.events.front().attack && timeline.events.front().durationTicks == 1920,
+          "The opening rest leaves the full performed duration intact");
+    for (std::size_t i = 1; i < timeline.events.size(); ++i)
+        check(timeline.events[i].midiPitch == (i <= 8 ? 62 : 64), "Only the second bar repeats");
+
+    score = original;
+    score.repeats = {{0, 12, 2, 8}};
+    check(replaceNumberedBarWithRest(score, 1) && score.repeats.front() == RepeatSection{0, 9, 2, 5},
+          "A rest inside the repeat shifts the first ending and the repeat end together");
+    const auto ending = buildTimeline(score);
+    check(ending.valid() && ending.events.size() == 14 && !ending.events[4].attack && !ending.events[13].attack &&
+              ending.durationTicks == 9600,
+          "The rest plays on both passes but the first ending plays once");
+
+    score = original;
+    score.repeats = {{0, 4, 2}, {4, 12, 3, 8}};
+    check(replaceNumberedBarWithRest(score, 1) && score.repeats[0] == RepeatSection{0, 4, 2} &&
+              score.repeats[1] == RepeatSection{4, 9, 3, 5},
+          "Adjacent repeats retain their shared boundary");
+    score.notes = {note(1, 4800), note(2), note(3)};
+    score.repeats = {{0, 3, 2, 1}};
+    check(replaceNumberedBarWithRest(score, 1) && score.repeats.front() == RepeatSection{0, 5, 2, 3},
+          "Splitting a held note moves later boundaries forward");
+
+    for (const RepeatSection repeat :
+         {RepeatSection{5, 12, 2}, RepeatSection{0, 6, 2}, RepeatSection{0, 12, 2, 7}})
+    {
+        score = original;
+        score.repeats = {repeat};
+        const auto before = score;
+        check(!replaceNumberedTimeWithRest(score, 1920, 1920) && score == before,
+              "A repeat start, end or first ending inside the new rest rejects the entire edit");
+    }
+    score.notes = {note(1), note(2)};
+    score.repeats = {{0, 2, 2}};
+    const auto partial = score;
+    check(!replaceNumberedBarWithRest(score, 0) && score == partial,
+          "Filling a partial bar must not extend a repeat past its end");
+    score.editorMinimumBars = 2;
+    check(replaceNumberedBarWithRest(score, 1) && score.repeats == partial.repeats &&
+              numberedDuration(score) == 3840,
+          "Padding a later empty bar leaves the earlier repeat untouched");
+    score = original;
+    score.notes[1].keyOverride = 3;
+    const auto keyed = score;
+    check(!replaceNumberedTimeWithRest(score, 0, 1920) && score == keyed,
+          "Replacing a bar cannot silently discard a key change");
 }
 
 void numberedDeletionTies()
@@ -1302,9 +1702,21 @@ int main()
         {"validation", validation},
         {"numbered editor structure", numberedEditing},
         {"numbered whole-measure rests", numberedMeasureRests},
+        {"numbered rests and repeat boundaries", numberedRestRepeats},
         {"numbered deletion tie regression", numberedDeletionTies},
         {"structured numbered performance", structuredNumberedPerformance},
         {"numbered voices and sounding marks", numberedComposition},
+        {"piano take melody", pianoTakeMelody},
+        {"piano take chords", pianoTakeChords},
+        {"piano take pitch range", pianoTakePitchRange},
+        {"piano take rhythm", pianoTakeRhythm},
+        {"piano take rounding and limits", pianoTakeRoundingAndLimits},
+        {"piano live held notes", pianoHeldNotes},
+        {"piano hand routing", pianoHandRouting},
+        {"piano hand insertion", pianoHandInsertion},
+        {"piano insertion across voices", pianoInsertVoices},
+        {"piano insertion timing", pianoInsertTiming},
+        {"piano insertion limits", pianoInsertLimits},
         {"seek bounds", seekBounds},
         {"verse lyrics and legacy migration", verseLyricsAndMigration},
         {"repeat verses and boundary seeking", repeatVersesAndSeeking},

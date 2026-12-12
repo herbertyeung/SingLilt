@@ -201,7 +201,8 @@ void ScoreView::setScore(const QImage &image, const Score &score, int pageIndex,
     scene_.addPixmap(QPixmap::fromImage(image));
     scene_.setSceneRect(-20, -20, image.width() + 40, image.height() + 40);
     for (const auto &n : score.notes)
-        if (n.pageIndex == pageIndex_ && n.confidence < 0.75 && acceptsAnchor(n.source, n.hasImageAnchor))
+        if (n.pageIndex == pageIndex_ && n.confidence < NumberedReviewThreshold &&
+            acceptsAnchor(n.source, n.hasImageAnchor))
         {
             auto *item =
                 scene_.addRect(QRectF(n.source.x - 2, n.source.y - 2, n.source.width + 4, n.source.height + 4),
@@ -221,6 +222,7 @@ void ScoreView::setCurrent(int index, bool follow)
     {
         if (cursor_)
             cursor_->hide();
+        current_ = -1;
         return;
     }
     const auto &b = score_.notes[size_t(index)].source;
@@ -237,9 +239,57 @@ void ScoreView::setCurrent(int index, bool follow)
         ensureVisible(cursor_, 65, 110);
     current_ = index;
 }
+
+std::optional<NumberedNoteHit> ScoreView::adjacentNumberedRow(int index, bool above) const
+{
+    if (index < 0 || index >= int(score_.notes.size()))
+        return std::nullopt;
+    // The displayed score owns the reflowed positions. The project's anchors still refer to the scan.
+    const auto &current = score_.notes[std::size_t(index)];
+    const auto &box = current.source;
+    if (current.pageIndex != pageIndex_ || !acceptsAnchor(box, current.hasImageAnchor))
+        return std::nullopt;
+
+    const QPointF center = QRectF(box.x, box.y, box.width, box.height).center();
+    std::optional<NumberedNoteHit> best;
+    double bestRow = 0, bestColumn = 0;
+    const auto consider = [&](const NumberedNoteHit &hit, double delta)
+    {
+        const double row = above ? -delta : delta;
+        const double column = std::abs(hit.bounds.center().x() - center.x());
+        if (row <= 0)
+            return;
+        if (best && std::tie(row, column) >= std::tie(bestRow, bestColumn))
+            return;
+        best = hit;
+        bestRow = row;
+        bestColumn = column;
+    };
+    if (numberedEditing_ && !numberedLayout_.notes.empty())
+    {
+        // Stacked voices share a system number, but each has its own baseline.
+        for (const auto &hit : numberedLayout_.notes)
+            consider(hit, hit.bounds.center().y() - center.y());
+    }
+    else
+    {
+        for (std::size_t i = 0; i < score_.notes.size(); ++i)
+        {
+            const auto &note = score_.notes[i];
+            const auto &source = note.source;
+            if (note.pageIndex != pageIndex_ || !acceptsAnchor(source, note.hasImageAnchor))
+                continue;
+            const QRectF bounds(source.x, source.y, source.width, source.height);
+            consider({bounds, numberedVoice_, int(i)}, double(note.line) - current.line);
+        }
+    }
+    return best;
+}
+
 void ScoreView::setNumberedEditor(const NumberedScoreLayout &layout, std::int64_t tick, bool enabled, int voice,
                                   bool append)
 {
+    const bool followInput = numberedEditing_ && numberedTick_ < 0 && tick >= 0;
     delete numberedInputLayer_;
     numberedInputLayer_ = nullptr;
     numberedLayout_ = layout;
@@ -268,7 +318,10 @@ void ScoreView::setNumberedEditor(const NumberedScoreLayout &layout, std::int64_
                                       QPen(accent, 2), QColor(22, 133, 119, 25));
         cursor->setData(0, "numberedAppendCursor");
         cursor->setToolTip(trText("ui.editor.append_cursor"));
+        cursor->setZValue(1);
         numberedInputLayer_->addToGroup(cursor);
+        if (followInput)
+            ensureVisible(cursor, 65, 110);
     }
     for (const auto &slot : layout.slots)
     {
@@ -276,6 +329,8 @@ void ScoreView::setNumberedEditor(const NumberedScoreLayout &layout, std::int64_
         auto *box = scene_.addRect(slot.bounds, QPen(selected ? accent : QColor("#CADDD9"), selected ? 2 : 1),
                                    QColor(selected ? "#DDF5EE" : "#F4FAF8"));
         numberedInputLayer_->addToGroup(box);
+        if (selected && followInput)
+            ensureVisible(box, 65, 110);
         auto *text = scene_.addSimpleText("··", font);
         text->setBrush(accent);
         text->setPos(slot.bounds.center() - text->boundingRect().center());
@@ -749,8 +804,7 @@ void ScoreView::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
-    if (numberedEditing_ && event->modifiers() == Qt::NoModifier && numberedKeyPressed &&
-        numberedKeyPressed(event->key()))
+    if (numberedKeyPressed && numberedKeyPressed(*event))
     {
         event->accept();
         return;
@@ -852,7 +906,17 @@ void ScoreView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     if (emptyDoubleClicked && event->button() == Qt::LeftButton)
     {
-        emptyDoubleClicked(mapToScene(event->pos()));
+        const auto position = mapToScene(event->pos());
+        const bool hitsNote =
+            std::any_of(score_.notes.begin(), score_.notes.end(),
+                        [this, position](const Note &note)
+                        {
+                            const auto &rect = note.source;
+                            return note.pageIndex == pageIndex_ && acceptsAnchor(rect, note.hasImageAnchor) &&
+                                   QRectF(rect.x, rect.y, rect.width, rect.height).contains(position);
+                        });
+        if (!hitsNote)
+            emptyDoubleClicked(position);
         event->accept();
         return;
     }

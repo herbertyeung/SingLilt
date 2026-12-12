@@ -17,7 +17,12 @@ namespace singlilt
 class ScorePropertiesPanel final : public QWidget
 {
   public:
-    explicit ScorePropertiesPanel(QWidget *parent = nullptr);
+    enum class Presentation
+    {
+        Inspector,
+        NewScore
+    };
+    explicit ScorePropertiesPanel(Presentation presentation = Presentation::Inspector, QWidget *parent = nullptr);
     void setScore(const Score &score);
     Score editedScore(const Score &base) const;
     std::function<void()> edited;

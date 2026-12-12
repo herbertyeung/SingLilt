@@ -13,6 +13,7 @@
 #include <QString>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace singlilt {
@@ -42,8 +43,9 @@ public:
 
     bool load(const Score &score);
     bool load(const Score &score, const Timeline &timeline);
+    // Pass the destination project's transpose on open. In-place edits keep the current setting.
     bool load(const Score &score, const Timeline &timeline, const AccompanimentPlan &plan,
-              const AccompanimentSettings &settings = {});
+              const AccompanimentSettings &settings = {}, std::optional<int> transpose = std::nullopt);
     // Replaces only channels 1/2 without changing the transport or melody voice.
     bool setAccompanimentPlan(const AccompanimentPlan &plan, const AccompanimentSettings &settings = {});
     // Changes instruments without replacing the plan or restarting the unchanged hand.

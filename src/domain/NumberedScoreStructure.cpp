@@ -59,7 +59,8 @@ std::vector<NumberedMeasureSpan> numberedMeasures(const Score &score, const Numb
             if (spec.tonic >= 0)
                 tonic = spec.tonic;
         }
-        const int ticks = ticksPerBar(meter);
+        const int pickup = i == 0 && specs.empty() ? numberedPickupTicks(score) : 0;
+        const int ticks = pickup > 0 ? pickup : ticksPerBar(meter);
         if (ticks <= 0)
             invalidStructure();
         result.push_back({id, tick, tick + ticks, meter.beatsPerBar, meter.beatUnit, tonic, bpm});

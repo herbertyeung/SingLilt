@@ -7,6 +7,7 @@
 #include "ScorePropertiesPanel.h"
 #include "i18n/LanguageManager.h"
 #include <QDialogButtonBox>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -16,25 +17,35 @@ NewScoreDialog::NewScoreDialog(QWidget *parent) : QDialog(parent)
 {
     setObjectName("newScoreDialog");
     setWindowTitle(trText("ui.editor.new"));
-    setMinimumWidth(400);
     auto *layout = new QVBoxLayout(this);
-    properties_ = new ScorePropertiesPanel;
-    Score initial;
-    initial.title = trText("messages.storage.untitled").toStdString();
-    initial.bpm = 120;
-    properties_->setScore(initial);
+    layout->setContentsMargins(18, 16, 18, 16);
+    layout->setSpacing(14);
+    layout->setSizeConstraint(QLayout::SetFixedSize);
+    properties_ = new ScorePropertiesPanel(ScorePropertiesPanel::Presentation::NewScore);
+    properties_->setMinimumWidth(390);
+    properties_->setScore(initialScore());
     layout->addWidget(properties_);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText(trText("ui.editor.create"));
+    buttons->button(QDialogButtonBox::Ok)->setDefault(true);
     buttons->button(QDialogButtonBox::Cancel)->setText(trText("ui.button.cancel"));
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *title = properties_->findChild<QLineEdit *>("editorTitle");
+    title->setFocus();
+    title->selectAll();
+}
+Score NewScoreDialog::initialScore()
+{
+    Score score;
+    score.title = trText("ui.editor.untitled").toStdString();
+    score.bpm = 120;
+    score.editorMinimumBars = 4;
+    return score;
 }
 Score NewScoreDialog::score() const
 {
-    auto score = properties_->editedScore(Score{});
-    score.editorMinimumBars = 4;
-    return score;
+    return properties_->editedScore(initialScore());
 }
 } // namespace singlilt

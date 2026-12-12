@@ -30,9 +30,12 @@ QJsonObject numberedCompositionToJson(const Score &metadata, const NumberedCompo
     {
         auto score = metadata;
         score.notes = voice.notes;
-        voices.append(QJsonObject{{"id", voice.id},
-                                  {"name", QString::fromStdString(voice.name)},
-                                  {"notes", scoreToJson(score).value("notes")}});
+        QJsonObject entry{{"id", voice.id},
+                          {"name", QString::fromStdString(voice.name)},
+                          {"notes", scoreToJson(score).value("notes")}};
+        if (voice.hand != PianoHand::Unspecified)
+            entry.insert("pianoHand", voice.hand == PianoHand::Right ? "right" : "left");
+        voices.append(entry);
     }
     QJsonObject result{{"nextId", composition.nextId}, {"voices", voices}};
     if (!composition.structure.measures.empty())
@@ -66,11 +69,19 @@ NumberedComposition numberedCompositionFromJson(const Score &metadata, const QJs
         if (!entry.isObject() || !entry.toObject().value("name").isString())
             throw std::invalid_argument("ui.editor.invalid_composition");
         const auto voice = entry.toObject();
+        PianoHand hand = PianoHand::Unspecified;
+        if (voice.contains("pianoHand"))
+        {
+            const auto side = voice.value("pianoHand").toString();
+            if (side != "right" && side != "left")
+                throw std::invalid_argument("ui.editor.invalid_composition");
+            hand = side == "right" ? PianoHand::Right : PianoHand::Left;
+        }
         auto score = scoreToJson(metadata);
         score.insert("notes", voice.value("notes"));
         composition.voices.push_back({positiveInteger(voice.value("id")),
                                       voice.value("name").toString().toStdString(),
-                                      scoreFromJson(score, object.contains("structure")).notes});
+                                      scoreFromJson(score, object.contains("structure")).notes, hand});
     }
     if (object.contains("structure"))
     {

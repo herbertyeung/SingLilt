@@ -547,7 +547,7 @@ bool PlaybackEngine::load(const Score &score, const Timeline &timeline)
 }
 
 bool PlaybackEngine::load(const Score &score, const Timeline &timeline, const AccompanimentPlan &plan,
-                          const AccompanimentSettings &settings)
+                          const AccompanimentSettings &settings, std::optional<int> transpose)
 {
     std::lock_guard lock(impl_->mutex);
     impl_->playing = false;
@@ -563,6 +563,16 @@ bool PlaybackEngine::load(const Score &score, const Timeline &timeline, const Ac
     impl_->totalTicks = 0;
     impl_->clock = {};
     impl_->error.clear();
+    if (transpose)
+    {
+        if (*transpose < -24 || *transpose > 24)
+        {
+            impl_->error = trText("messages.audio.transpose_range");
+            impl_->changed.notify_all();
+            return false;
+        }
+        impl_->semitones = *transpose;
+    }
     if (!timeline.valid() || timeline.events.empty() || timeline.events.size() > 100000 ||
         timeline.durationTicks <= 0 || !std::isfinite(timeline.bpm) || timeline.bpm < MinimumScoreBpm ||
         timeline.bpm > MaximumScoreBpm || ticksPerBar(score) <= 0 || ticksPerMetronomeBeat(score) <= 0)

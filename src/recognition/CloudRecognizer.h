@@ -24,6 +24,7 @@ struct VisionConfig
     static constexpr int MinTimeoutSeconds = 30;
     static constexpr int MaxTimeoutSeconds = 1800;
     int timeoutSeconds = 600;
+    bool isLocalEndpoint() const;
 };
 // The caller keeps cancellation alive until this synchronous worker call returns.
 RecognitionResult recognizeCloud(const QImage &image, const QString &path, const VisionConfig &config,

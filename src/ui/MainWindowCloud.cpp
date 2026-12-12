@@ -6,15 +6,67 @@
 #include "MainWindow.h"
 #include "RecognitionPreviewDialog.h"
 #include "i18n/LanguageManager.h"
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <exception>
 
 namespace singlilt
 {
+void MainWindow::confirmCloudRecognition(QImage image, QString path, QString label, RecognitionNotation notation,
+                                         bool retryImport)
+{
+    if (cloudTask_.isRunning() || cloudTask_.state() == CloudRecognitionTask::State::Ready ||
+        localStaffTask_.isRunning() || localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready)
+    {
+        if (retryImport)
+            showError("ui.error.no_notes");
+        return;
+    }
+    if (image.isNull())
+    {
+        showError("messages.recognition.invalid_image");
+        return;
+    }
+    const QString name = path.isEmpty() ? label : QFileInfo(path).fileName();
+    const auto preview = QPixmap::fromImage(image.scaled(220, 160, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    QMessageBox confirmation(QMessageBox::NoIcon, trText("ui.cloud.send_title"), {},
+                             QMessageBox::Yes | QMessageBox::Cancel, this);
+    confirmation.setObjectName("cloudSourceConfirmation");
+    confirmation.setTextFormat(Qt::PlainText);
+    confirmation.setIconPixmap(preview);
+    confirmation.setDefaultButton(QMessageBox::Cancel);
+    confirmation.button(QMessageBox::Cancel)->setText(trText("ui.button.cancel"));
+    if (vision_.apiKey.trimmed().isEmpty() && !vision_.isLocalEndpoint())
+    {
+        if (retryImport)
+        {
+            confirmation.setText(trText("ui.cloud.retry").arg(name));
+            confirmation.setInformativeText(trText("ui.error.no_notes"));
+            confirmation.button(QMessageBox::Yes)->setText(trText("ui.cloud.configure"));
+            if (confirmation.exec() != QMessageBox::Yes)
+                return;
+        }
+        openOptions(3);
+        if (vision_.apiKey.trimmed().isEmpty() && !vision_.isLocalEndpoint())
+            return;
+    }
+
+    // The preview and the request must refer to the same source, even during a nested dialog.
+    const auto config = vision_;
+    const auto service =
+        QUrl(config.endpoint).toDisplayString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+    confirmation.setText(trText(retryImport ? "ui.cloud.retry" : "ui.cloud.current").arg(name));
+    confirmation.setInformativeText(trText("ui.cloud.destination").arg(service));
+    confirmation.button(QMessageBox::Yes)->setText(trText("ui.cloud.send"));
+    if (confirmation.exec() == QMessageBox::Yes)
+        cloudTask_.start(std::move(image), std::move(path), std::move(label), config, notation);
+}
+
 void MainWindow::createCloudTaskBanner(QVBoxLayout *layout)
 {
     cloudTaskBanner_ = new QWidget;
@@ -159,6 +211,7 @@ void MainWindow::applyCloudResult()
     try
     {
         setProject(candidate, true);
+        setCorrectionMode(true);
     }
     catch (const std::exception &error)
     {

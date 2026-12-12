@@ -12,8 +12,10 @@
 #include <QImage>
 #include <QJsonArray>
 #include <functional>
+#include <optional>
 class QGraphicsRectItem;
 class QGraphicsItemGroup;
+class QKeyEvent;
 namespace singlilt
 {
 class ScoreView : public QGraphicsView
@@ -22,6 +24,7 @@ class ScoreView : public QGraphicsView
     explicit ScoreView(QWidget *parent = nullptr);
     void setScore(const QImage &image, const Score &score, int pageIndex = 0, bool requireImageAnchor = false);
     void setCurrent(int index, bool follow);
+    std::optional<NumberedNoteHit> adjacentNumberedRow(int index, bool above) const;
     void fitWidth();
     void refitIfAutomatic();
     void setZoom(double factor);
@@ -42,7 +45,7 @@ class ScoreView : public QGraphicsView
     std::function<void()> numberedBarsRequested;
     std::function<void(int, int)> numberedVoiceNoteSelected;
     std::function<void(int, std::int64_t)> numberedVoiceInputSelected;
-    std::function<bool(int)> numberedKeyPressed;
+    std::function<bool(const QKeyEvent &)> numberedKeyPressed;
     void showUncertain(bool enabled);
     void setStaffPerformance(const StaffPerformance *performance);
     void setAnchorEditingEnabled(bool enabled);

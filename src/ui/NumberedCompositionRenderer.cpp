@@ -13,17 +13,11 @@
 #include <stdexcept>
 namespace singlilt
 {
-QImage renderNumberedComposition(Score &metadata, NumberedComposition &composition, int activeVoice,
-                                 NumberedScoreLayout &layout)
+namespace
 {
-    validateNumberedComposition(metadata, composition);
-    numberedVoice(composition, activeVoice);
-    std::vector<Score> scores;
-    std::vector<NumberedScoreLayout> layouts;
-    const auto measures = numberedMeasures(metadata, composition);
-    const bool structured = !composition.structure.measures.empty();
-    const auto *measureLayout = structured ? &measures : nullptr;
-    const int bars = int(measures.size());
+std::vector<QString> measureLabels(const std::vector<NumberedMeasureSpan> &measures,
+                                   const NumberedComposition &composition)
+{
     std::vector<QString> labels(measures.size());
     for (std::size_t i = 0; i < measures.size(); ++i)
     {
@@ -49,25 +43,72 @@ QImage renderNumberedComposition(Score &metadata, NumberedComposition &compositi
         }
         labels[i] = changes.join("  ");
     }
+    return labels;
+}
+
+struct CompositionLayout
+{
+    std::vector<Score> scores;
+    std::vector<NumberedMeasureSpan> measures;
+    std::vector<NumberedMeasureGrid> shared;
+    std::vector<NumberedVoiceStyle> styles;
+    std::vector<std::vector<std::size_t>> systems;
+    double height;
+};
+
+CompositionLayout measureComposition(const Score &metadata, const NumberedComposition &composition)
+{
+    validateNumberedComposition(metadata, composition);
+    std::vector<Score> scores;
+    auto measures = numberedMeasures(metadata, composition);
+    const auto *measureLayout = composition.structure.measures.empty() ? nullptr : &measures;
+    const int bars = int(measures.size());
     std::vector<NumberedMeasureGrid> shared(std::size_t(bars), NumberedMeasureGrid{});
     std::vector<std::map<std::int64_t, NumberedSpacingPoint>> points(
         static_cast<std::size_t>(bars), std::map<std::int64_t, NumberedSpacingPoint>{});
-    for (const auto &voice : composition.voices)
+    // Keep persistent voice IDs and ordering intact. Chord parts move only on the page.
+    const auto &voices = composition.voices;
+    std::vector<NumberedVoiceStyle> styles(voices.size(), NumberedVoiceStyle::Standard);
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i < voices.size(); ++i)
+    {
+        if (styles[i] == NumberedVoiceStyle::ChordPart)
+            continue;
+        order.push_back(i);
+        if (voices[i].hand == PianoHand::Unspecified)
+            continue;
+        for (std::size_t j = i + 1; j < voices.size(); ++j)
+            if (voices[j].hand == voices[i].hand)
+            {
+                styles[i] = NumberedVoiceStyle::ChordLead;
+                styles[j] = NumberedVoiceStyle::ChordPart;
+                order.push_back(j);
+            }
+    }
+    double header = 0;
+    std::vector<double> heights;
+    std::vector<std::vector<bool>> visible(voices.size(), std::vector<bool>(measures.size()));
+    for (std::size_t voice = 0; voice < voices.size(); ++voice)
     {
         auto score = metadata;
-        score.notes = voice.notes;
+        score.notes = voices[voice].notes;
         score.editorMinimumBars = bars;
-        auto measured = layoutNumberedScore(score, measureLayout);
-        for (int i = 0; i < bars; ++i)
-            for (const auto &point : measured.grid[std::size_t(i)].points)
+        auto measured = layoutNumberedScore(score, measureLayout, styles[voice]);
+        for (std::size_t i = 0; i < measures.size(); ++i)
+        {
+            visible[voice][i] = styles[voice] != NumberedVoiceStyle::ChordPart || !measured.grid[i].points.empty();
+            for (const auto &point : measured.grid[i].points)
             {
-                auto &merged = points[std::size_t(i)][point.tick];
+                auto &merged = points[i][point.tick];
                 merged.tick = point.tick;
                 merged.left = std::max(merged.left, point.left);
                 merged.right = std::max(merged.right, point.right);
             }
+        }
+        if (scores.empty())
+            header = measured.systems.front().top();
+        heights.push_back(measured.systems.front().height());
         scores.push_back(std::move(score));
-        layouts.push_back(std::move(measured));
     }
     for (int i = 0; i < bars; ++i)
     {
@@ -88,37 +129,53 @@ QImage renderNumberedComposition(Score &metadata, NumberedComposition &compositi
             used += point.left + point.right;
         }
     }
-    int projectedRows = 1;
-    int barsInRow = 0;
-    double rowWidth = 0;
-    for (const auto &grid : shared)
+    double height = header + 100;
+    std::vector<std::vector<std::size_t>> systems;
+    for (std::size_t first = 0; first < shared.size();)
     {
-        const double width = grid.width;
-        if (barsInRow == 4 || (barsInRow > 0 && rowWidth + width > 1308))
+        std::size_t end = first + 1;
+        double width = shared[first].width;
+        while (end < shared.size() && end - first < 4 && width + shared[end].width <= 1308)
+            width += shared[end++].width;
+        auto &system = systems.emplace_back();
+        for (const auto voice : order)
         {
-            ++projectedRows;
-            barsInRow = 0;
-            rowWidth = 0;
+            const auto &content = visible[voice];
+            if (std::find(content.begin() + first, content.begin() + end, true) == content.begin() + end)
+                continue;
+            system.push_back(voice);
+            height += heights[voice] + (styles[voice] == NumberedVoiceStyle::ChordPart ? 0 : 12);
         }
-        rowWidth += width;
-        ++barsInRow;
+        first = end;
     }
-    double projectedHeight = layouts.front().systems.front().top() + 100;
-    for (const auto &voiceLayout : layouts)
-        projectedHeight += projectedRows * (voiceLayout.systems.front().height() + 12);
-    if (projectedHeight > 16000)
+    if (height > 16000)
         throw std::runtime_error("messages.audio_import.notation_too_large");
+    for (double voiceHeight : heights)
+        numberedScoreImageHeight(header + systems.size() * voiceHeight);
+    return {std::move(scores), std::move(measures), std::move(shared),
+            std::move(styles), std::move(systems),  height};
+}
+} // namespace
+
+void validateNumberedCompositionLayout(const Score &metadata, const NumberedComposition &composition)
+{
+    measureComposition(metadata, composition);
+}
+
+QImage renderNumberedComposition(Score &metadata, NumberedComposition &composition, int activeVoice,
+                                 NumberedScoreLayout &layout)
+{
+    const auto activeHand = numberedVoice(composition, activeVoice).hand;
+    auto [scores, measures, shared, styles, systems, totalHeight] = measureComposition(metadata, composition);
+    const bool structured = !composition.structure.measures.empty();
+    const auto *measureLayout = structured ? &measures : nullptr;
+    const auto labels = structured ? measureLabels(measures, composition) : std::vector<QString>{};
+    std::vector<NumberedScoreLayout> layouts(scores.size());
     std::vector<QImage> images;
     for (std::size_t i = 0; i < scores.size(); ++i)
         images.push_back(renderNumberedScore(scores[i], &layouts[i], &shared, measureLayout,
-                                             structured && i == 0 ? &labels : nullptr));
+                                             structured && i == 0 ? &labels : nullptr, styles[i]));
     const int header = int(layouts.front().systems.front().top());
-    double totalHeight = header + 100;
-    for (const auto &voiceLayout : layouts)
-        for (const auto &system : voiceLayout.systems)
-            totalHeight += system.height() + 12;
-    if (totalHeight > 16000)
-        throw std::runtime_error("messages.audio_import.notation_too_large");
     recordNumberedRasterization();
     QImage result(1440, std::max(1900, int(std::ceil(totalHeight))), QImage::Format_RGB32);
     if (result.isNull())
@@ -131,23 +188,33 @@ QImage renderNumberedComposition(Score &metadata, NumberedComposition &compositi
     painter.setFont(font);
     NumberedScoreLayout combined;
     double y = header;
-    for (std::size_t row = 0; row < layouts.front().systems.size(); ++row)
+    for (std::size_t row = 0; row < systems.size(); ++row)
     {
-        for (std::size_t voice = 0; voice < scores.size(); ++voice)
+        const double systemTop = y;
+        for (const auto voice : systems[row])
         {
+            const bool chordPart = styles[voice] == NumberedVoiceStyle::ChordPart;
+            if (!chordPart && y != systemTop)
+                y += 12;
             const auto source = layouts[voice].systems[row];
             const double offset = y - source.top();
             painter.drawImage(QPointF(0, y), images[voice], source);
-            const int id = composition.voices[voice].id;
-            painter.setPen(QColor("#526477"));
-            combined.voiceLabels.push_back({QRectF(3, y + 4, 60, 26), id});
-            painter.drawText(QRectF(3, y + 4, 60, 26), Qt::AlignLeft,
-                             QFontMetricsF(font).elidedText(QString::fromStdString(composition.voices[voice].name),
-                                                            Qt::ElideRight, 60));
+            const auto &part = composition.voices[voice];
+            const int id = part.id;
+            if (!chordPart)
+            {
+                const auto name = part.hand == PianoHand::Right  ? trText("ui.piano.right_hand")
+                                  : part.hand == PianoHand::Left ? trText("ui.piano.left_hand")
+                                                                 : QString::fromStdString(part.name);
+                painter.setPen(QColor("#526477"));
+                combined.voiceLabels.push_back({QRectF(3, y + 4, 60, 26), id});
+                painter.drawText(QRectF(3, y + 4, 60, 26), Qt::AlignLeft,
+                                 QFontMetricsF(font).elidedText(name, Qt::ElideRight, 60));
+            }
             for (std::size_t note = 0; note < scores[voice].notes.size(); ++note)
             {
                 auto &entry = scores[voice].notes[note];
-                if (entry.line != int(row))
+                if (entry.line != int(row) || !entry.hasImageAnchor)
                     continue;
                 entry.source.y += offset;
                 combined.notes.push_back(
@@ -161,15 +228,18 @@ QImage renderNumberedComposition(Score &metadata, NumberedComposition &compositi
                     slot.voiceId = id;
                     combined.slots.push_back(slot);
                 }
-            if (id == activeVoice)
+            if (!chordPart &&
+                (id == activeVoice || (part.hand != PianoHand::Unspecified && part.hand == activeHand)))
                 for (auto measure : layouts[voice].measures)
                     if (source.contains(measure.center()))
                     {
                         measure.translate(0, offset);
                         combined.measures.push_back(measure);
                     }
-            y += source.height() + 12;
+            y += source.height();
         }
+        y += 12;
+        combined.systems.emplace_back(0, systemTop, result.width(), y - systemTop);
     }
     combined.addBars = QRectF(66, y + 12, 1308, 48);
     painter.end();

@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Herbert Yeung
 // SPDX-License-Identifier: MIT
 #include "NumberedRhythmCheck.h"
+#include "audio/WaveRenderer.h"
 #include "cli/JsonReport.h"
 #include "domain/NumberedEditing.h"
 #include "storage/NumberedCompositionStore.h"
 #include "ui/MainWindow.h"
 #include "ui/NotationRenderer.h"
+#include "ui/PianoBeatClock.h"
 #include "ui/ScoreView.h"
 #include <QAbstractButton>
 #include <QApplication>
@@ -41,6 +43,8 @@
 #include <QTextStream>
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 namespace singlilt
 {
@@ -107,6 +111,41 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
             };
             try
             {
+                {
+                    Score meter;
+                    meter.beatsPerBar = 6;
+                    meter.beatUnit = 8;
+                    meter.bpm = 400;
+                    using Pulses = std::vector<std::pair<int, bool>>;
+                    Pulses pulses;
+                    PianoBeatClock clock;
+                    QEventLoop countIn;
+                    clock.start(meter, true, true,
+                                [&](int remaining, bool strong)
+                                {
+                                    pulses.emplace_back(remaining, strong);
+                                    if (pulses.size() == 5)
+                                        countIn.quit();
+                                });
+                    check("A 6/8 count-in starts on a strong beat",
+                          clock.countingIn() && pulses == Pulses{{2, true}});
+                    QTimer::singleShot(4000, &countIn, &QEventLoop::quit);
+                    countIn.exec();
+                    check("Two compound beats lead into capture and the metronome keeps alternating",
+                          !clock.countingIn() &&
+                              pulses == Pulses{{2, true}, {1, false}, {0, true}, {0, false}, {0, true}});
+                    clock.stop();
+                    pulses.clear();
+                    auto recordPulse = [&](int remaining, bool strong) { pulses.emplace_back(remaining, strong); };
+                    clock.start(meter, true, false, recordPulse);
+                    clock.stop();
+                    clock.start(meter, false, false, recordPulse);
+                    QEventLoop quiet;
+                    QTimer::singleShot(550, &quiet, &QEventLoop::quit);
+                    quiet.exec();
+                    check("Cancelling the count-in and restarting without cues starts capture exactly once",
+                          !clock.countingIn() && pulses == Pulses{{2, true}, {0, true}});
+                }
                 Project project;
                 project.generatedNotation = true;
                 project.score.editorMinimumBars = 4;
@@ -231,6 +270,60 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                         measureRest->click();
                         return dialogs;
                     };
+
+                    Project repeated;
+                    repeated.generatedNotation = true;
+                    repeated.score.editorMinimumBars = 3;
+                    repeated.score.bpm = 120;
+                    repeated.score.versePrograms = {0, 0};
+                    repeated.score.notes.resize(12);
+                    for (int i = 0; i < 12; ++i)
+                        repeated.score.notes[std::size_t(i)].degree = i / 4 + 1;
+                    repeated.score.repeats = {{4, 8, 2}};
+                    window.setProject(repeated);
+                    window.setCorrectionMode(true);
+                    window.selectNote(4, false);
+                    const auto beforeRest = window.project_.score;
+                    applyRest(1);
+                    const auto edited = window.project_.score;
+                    check("The rest moves the repeat to the same written beats",
+                          edited.notes.size() == 9 && edited.repeats == std::vector<RepeatSection>{{1, 5, 2}});
+                    click("editorUndo");
+                    check("Undo restores both notes and repeat boundaries", window.project_.score == beforeRest);
+                    click("editorRedo");
+                    check("Redo restores the remapped repeat", window.project_.score == edited);
+                    QTemporaryDir repeatFiles(folder + "/repeat-XXXXXX");
+                    if (!repeatFiles.isValid())
+                        throw std::runtime_error("Could not create the measure-rest fixture directory");
+                    const auto path = repeatFiles.filePath("repeat.jpp");
+                    window.projectPath_ = path;
+                    window.save();
+                    window.setProject(loadProject(path));
+                    check("The edited repeat survives JPP reopen",
+                          scoreToJson(window.project_.score) == scoreToJson(edited));
+                    std::vector<int> pitches;
+                    for (const auto &event : window.timeline_.events)
+                        pitches.push_back(event.midiPitch);
+                    check("Playback and WAV export repeat only the second bar after reopening",
+                          pitches == std::vector<int>{-1, 62, 62, 62, 62, 62, 62, 62, 62, 64, 64, 64, 64} &&
+                              window.timeline_.durationTicks == 7680);
+                    if (!args.isSet("diagnostic-no-audio"))
+                    {
+                        AccompanimentPlan plan;
+                        plan.durationTicks = window.timeline_.durationTicks;
+                        const auto wave = renderWave(window.project_.score, window.timeline_, plan,
+                                                     repeatFiles.filePath("repeat.wav"));
+                        check("Offline rendering includes the opening rest and both passes",
+                              wave.musicFrames == 8 * wave.sampleRate && wave.rms > 0);
+                    }
+                    repeated.score.repeats = {{0, 12, 2, 6}};
+                    window.setProject(repeated);
+                    window.selectNote(5, false);
+                    const auto beforeEnding = window.project_.score;
+                    const int history = window.materialUndo_.index();
+                    check("A rest spanning the first ending preserves score, selection and history",
+                          applyRest(2) == 1 && window.project_.score == beforeEnding && window.selected_ == 5 &&
+                              window.materialUndo_.index() == history && !window.hasUnsavedChanges());
 
                     project.score.notes = {Note{}, Note{}};
                     project.score.notes[1].degree = 3;

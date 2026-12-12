@@ -55,7 +55,7 @@ class ScorePropertiesPanel;
 class NumberedEditorToolbar;
 class WorkspaceHeader;
 enum class VoiceAction;
-class PianoKeyboard;
+class PianoInputPanel;
 enum class NumberedEditAction;
 class MainWindow : public QMainWindow
 {
@@ -138,6 +138,7 @@ class MainWindow : public QMainWindow
     void dropEvent(QDropEvent *event) override;
 
   private:
+    friend class PianoInputPanel;
     friend void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
     friend void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
     friend void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
@@ -154,12 +155,17 @@ class MainWindow : public QMainWindow
                            const QStringList &arguments = {});
     void setStatus(const char *key, const QStringList &arguments = {});
     void setStatusMessage(const QString &message);
-    QString chooseFile(bool saving, bool projectOnly = false);
+    QString chooseFile(bool saving);
     void showMessage(const QString &text, const char *titleKey, bool warning);
     void createUi();
     void createNumberedEditor(QVBoxLayout *layout);
     void refreshNumberedEditor();
-    void applyAuthoredMetadataControls();
+    bool canReflowNumberedImage() const;
+    void setNumberedImageReflow(bool enabled);
+    void refreshNumberedImageCanvas();
+    std::vector<NumberedMeasureSpan> numberedEditorMeasures(const Score &score) const;
+    int numberedEditorBar(const Score &score, const std::vector<NumberedMeasureSpan> &measures) const;
+    void applyNumberedMetadata(Score score);
     bool numberedEditorActive() const;
     bool commitNumberedScore(Score score, const char *key, int selection, bool resolveDraft = true);
     bool commitNumberedComposition(Score score, NumberedComposition composition, int active, int selection,
@@ -170,9 +176,19 @@ class MainWindow : public QMainWindow
     void numberedVoiceAction(VoiceAction action);
     void setNumberedDynamic(int level);
     void numberedAction(NumberedEditAction action);
+    void moveNumberedSelection(int key);
+    void editSelectedNumberedPitch(int key);
     void inputNumberedPitch(int degree, int octave, int accidental);
+    void inputImageNumberedPitch(int degree, int octave, int accidental);
+    void insertNumberedNoteAdjacent(bool before);
+    void setNumberedParenthesis(bool opening);
+    void editNumberedPickup();
+    int numberedInputTonic() const;
     void selectNumberedInput(std::int64_t tick);
     void editNumberedLyrics();
+    void openPianoPerformance();
+    static void namePianoVoices(NumberedComposition &composition, int firstNewId);
+    bool importPianoTake(Score score, NumberedComposition composition);
     void refreshNotationControls();
     void updateNumberedMetadata();
     void selectStaffNote(int index);
@@ -195,12 +211,22 @@ class MainWindow : public QMainWindow
     void recoverStaffEdits();
     void scheduleNumberedDraft();
     void saveNumberedDraft();
+    bool writeNumberedDraft(Project snapshot);
     bool clearNumberedDraft();
     void recoverNumberedDraft();
     void createHeader(QVBoxLayout *layout);
     void createMenus();
     void startCloudRecognition();
+    void confirmCloudRecognition(QImage image, QString path, QString label, RecognitionNotation notation,
+                                 bool retryImport);
     void exportWaveFile();
+    enum class ScoreExportFormat
+    {
+        Png,
+        Pdf
+    };
+    void exportScoreFile(ScoreExportFormat format);
+    void printScore();
     void createScoreOptions(QVBoxLayout *layout);
     QWidget *createInspector();
     void createScorePane(QVBoxLayout *layout);
@@ -247,7 +273,7 @@ class MainWindow : public QMainWindow
     void discardCloudResult();
     void selectNote(int index, bool seek = true);
     void updateNote();
-    void rebuild(bool preservePosition, bool renderNotation = true);
+    void rebuild(bool preservePosition, bool renderNotation = true, std::optional<int> transpose = std::nullopt);
     void updatePlayback();
     void refreshSynthPosition(std::int64_t tick);
     void togglePlayback();
@@ -255,6 +281,8 @@ class MainWindow : public QMainWindow
     void updateVersePrograms();
     void save(bool saveAs = false);
     void newProject();
+    void createNumberedProject(Score score, bool modified = false);
+    void refreshPlaybackWorkspace();
     void restoreProjectPractice();
     bool confirmDiscard();
     void configureCloud();
@@ -274,6 +302,7 @@ class MainWindow : public QMainWindow
         std::optional<Score> numberedScore;
         std::optional<NumberedComposition> numberedComposition;
         int activeVoice = 1;
+        std::int64_t inputTick = 0;
     };
     MaterialState materialState() const;
     void commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly = false);
@@ -346,6 +375,8 @@ class MainWindow : public QMainWindow
     QPushButton *practiceModeButton_ = nullptr;
     QPushButton *correctionModeButton_ = nullptr;
     QComboBox *notationStyle_ = nullptr;
+    QComboBox *numberedImageView_ = nullptr;
+    bool numberedImageReflow_ = false;
     QComboBox *staffPageSelector_ = nullptr;
     QWidget *staffPageToolbar_ = nullptr;
     QCheckBox *staffAutoPage_ = nullptr;
@@ -371,10 +402,10 @@ class MainWindow : public QMainWindow
     ScoreView *view_ = nullptr;
     WorkspaceHeader *workspaceHeader_ = nullptr;
     QWidget *scoreContextToolbar_ = nullptr;
+    QWidget *staffEditToolbar_ = nullptr;
     NumberedEditorToolbar *editorToolbar_ = nullptr;
     ScorePropertiesPanel *scoreProperties_ = nullptr;
-    PianoKeyboard *pianoKeyboard_ = nullptr;
-    QWidget *keyboardHost_ = nullptr;
+    PianoInputPanel *keyboardHost_ = nullptr;
     QTabWidget *editorInspectorTabs_ = nullptr;
     NumberedScoreLayout numberedLayout_;
     std::int64_t numberedInputTick_ = 0;

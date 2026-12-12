@@ -28,7 +28,7 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
         auto *button = new QPushButton(trText(key));
         button->setObjectName(name);
         button->setProperty("editorTextKey", key);
-        button->setFocusPolicy(Qt::NoFocus);
+        button->setFocusPolicy(Qt::TabFocus);
         row->addWidget(button);
         connect(button, &QPushButton::clicked, this,
                 [this, command]
@@ -52,8 +52,7 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
         toggle->setProperty("editorTextKey", key);
         toggle->setObjectName(keyboard ? "editorKeyboardToggle" : "editorPropertiesToggle");
         toggle->setCheckable(true);
-        toggle->setChecked(true);
-        toggle->setFocusPolicy(Qt::NoFocus);
+        toggle->setFocusPolicy(Qt::TabFocus);
         panelRow->addWidget(toggle);
         connect(toggle, &QPushButton::toggled, this,
                 [this, keyboard](bool checked)
@@ -91,7 +90,7 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
         button->setObjectName(QString("editorDuration%1").arg(ticks[i]));
         button->setCheckable(true);
         button->setChecked(i == 1);
-        button->setFocusPolicy(Qt::NoFocus);
+        button->setFocusPolicy(Qt::TabFocus);
         durations->addButton(button);
         notes->addWidget(button);
         connect(button, &QPushButton::clicked, this,
@@ -144,10 +143,19 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
     position_->setObjectName("editorPosition");
     status->addWidget(position_);
     status->addStretch();
+    action(status, "ui.piano.open", "editorPianoPerformance", NumberedEditAction::PianoPerformance);
     action(status, "ui.editor.append", "editorAppend", NumberedEditAction::Append);
     action(status, "ui.editor.delete_note", "editorDeleteNote", NumberedEditAction::DeleteNote);
     layout->addLayout(status);
 }
+void NumberedEditorToolbar::setImageEditing(bool enabled)
+{
+    tabs_->setTabEnabled(2, !enabled);
+    tabs_->setTabEnabled(4, !enabled);
+    for (const auto *name : {"editorMeasureProperties", "editorMeasureRepeat"})
+        findChild<QPushButton *>(name)->setEnabled(!enabled);
+}
+
 void NumberedEditorToolbar::setPosition(int bar, double usedBeats, double totalBeats, bool appending)
 {
     bar_ = bar;

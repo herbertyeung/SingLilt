@@ -281,12 +281,18 @@ Lower confidence on ambiguous notes. Do not include author credits/title/header 
         .arg(width)
         .arg(height);
 }
+bool VisionConfig::isLocalEndpoint() const
+{
+    const auto host = QUrl(endpoint.trimmed(), QUrl::StrictMode).host();
+    return host == "localhost" || host == "127.0.0.1" || host == "::1";
+}
+
 RecognitionResult recognizeCloud(const QImage &image, const QString &path, const VisionConfig &config,
                                  const std::atomic_bool *cancellation, RecognitionNotation notation)
 {
     checkCancellation(cancellation);
     QUrl url(config.endpoint.trimmed(), QUrl::StrictMode);
-    const bool local = url.host() == "localhost" || url.host() == "127.0.0.1" || url.host() == "::1";
+    const bool local = config.isLocalEndpoint();
     if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() || url.hasFragment() ||
         (url.scheme() != "https" && !(local && url.scheme() == "http")))
         throw std::runtime_error(trText("messages.recognition.https_endpoint").toStdString());

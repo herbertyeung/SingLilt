@@ -38,6 +38,11 @@ struct Glyph
     QRect box;
     int digit = 0;
     double score = 0;
+
+    double confidence() const
+    {
+        return score < 0.11 ? 0.97 : score < 0.19 ? 0.88 : 0.68;
+    }
 };
 struct Template
 {
@@ -279,6 +284,58 @@ Glyph classify(const Raster &raster, const QRect &box, const std::vector<Templat
         }
     }
     return result;
+}
+
+std::vector<Template> accidentalTemplates()
+{
+    std::vector<Template> result;
+    QFont font("Microsoft YaHei UI");
+    font.setPixelSize(17);
+    for (const int alter : {-1, 0, 1})
+    {
+        QImage image(40, 40, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        {
+            QPainter painter(&image);
+            painter.setFont(font);
+            painter.setPen(QColor("#182C4C"));
+            // The musical flat, natural and sharp are consecutive Unicode characters.
+            painter.drawText(QPointF(8, 28), QString(QChar(0x266e + alter)));
+        }
+        const auto raster = makeRaster(image);
+        const auto box = tightBox(raster, image.rect());
+        if (!box.isEmpty())
+            result.push_back({alter, normalized(raster, box), double(box.width()) / box.height()});
+    }
+    return result;
+}
+
+bool readAccidental(const Raster &raster, const QRect &digit, const std::vector<Template> &signs, Note &note)
+{
+    if (note.degree == 0)
+        return false;
+    const int height = digit.height();
+    const Component *candidate = nullptr;
+    for (const auto &component : raster.components)
+    {
+        const auto &box = component.box;
+        const int gap = digit.left() - box.right();
+        if (gap <= 0 || gap > height * 0.65 || box.height() < height * 0.35 || box.height() > height * 0.85 ||
+            box.width() < 3 || box.width() > box.height() || box.bottom() < digit.top() ||
+            box.bottom() > digit.top() + height * 0.85 || box.top() > digit.top() + height * 0.35)
+            continue;
+        // A small raised sign is independent of the digit match. Even a close match needs review.
+        note.confidence = std::min(note.confidence, 0.68);
+        if (candidate)
+            return true;
+        candidate = &component;
+    }
+    if (!candidate)
+        return false;
+    const auto sign = classify(raster, candidate->box, signs);
+    if (sign.score < 0.16)
+        note.accidental = sign.digit;
+    return true;
 }
 
 bool dot(const Component &component, double h)
@@ -689,6 +746,7 @@ void recoverNumberedChords(const Raster &raster, const std::vector<Template> &te
                 continue;
             Note chord = base;
             chord.degree = glyph.digit;
+            chord.confidence = glyph.confidence();
             chord.source = source;
             chord.tieToNext = false;
             chord.lyric.clear();
@@ -791,8 +849,28 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             else
                 ++found->count;
         }
-        std::erase_if(rows, [](const Row &row) { return row.count < 8; });
         std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.y < b.y; });
+        // A short final system can have just one bar. Require a matching full row and a barline
+        // so isolated heading and footer numbers still stay out of the score.
+        const auto lastFull =
+            std::find_if(rows.rbegin(), rows.rend(), [](const Row &row) { return row.count >= 8; });
+        const Row reference = lastFull == rows.rend() ? Row{} : *lastFull;
+        std::erase_if(rows,
+                      [&](const Row &row)
+                      {
+                          if (row.count >= 8)
+                              return false;
+                          if (row.count < 4 || row.y <= reference.y ||
+                              std::abs(row.height - reference.height) > reference.height * 0.2)
+                              return true;
+                          return std::none_of(raster.components.begin(), raster.components.end(),
+                                              [&](const Component &mark)
+                                              {
+                                                  return mark.box.width() <= row.height * 0.3 &&
+                                                         mark.box.top() < row.y - row.height * 0.25 &&
+                                                         mark.box.bottom() > row.y + row.height * 1.25;
+                                              });
+                      });
     }
     if (rows.empty())
     {
@@ -800,7 +878,7 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
         return result;
     }
     metadata(image, raster, ocr, rows, result);
-    int measure = 0, uncertain = 0;
+    int measure = 0;
     bool hasRepeatSymbols = false, hasEnding = false;
     std::vector<RepeatMarker> repeatMarkers;
     std::vector<EndingMarker> endingMarkers;
@@ -843,16 +921,18 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                                              });
             if (bracket)
                 continue;
-            const bool connectedDigit =
-                std::any_of(raster.components.begin(), raster.components.end(),
-                            [&](const Component &component)
-                            {
-                                return component.box.intersects(box) &&
-                                       component.box.intersected(box).height() >= height * 0.65;
-                            });
-            if (!connectedDigit)
+            const auto digit = std::find_if(raster.components.begin(), raster.components.end(),
+                                            [&](const Component &component)
+                                            {
+                                                return component.box.intersects(box) &&
+                                                       component.box.intersected(box).height() >= height * 0.65;
+                                            });
+            if (digit == raster.components.end())
                 continue;
-            auto glyph = classify(raster, box, templates);
+            // A row may clip the foot of a digit. Read the whole glyph before looking for underlines.
+            const auto &bounds = digit->box;
+            const bool complete = bounds.height() <= height * 1.2 && bounds.width() <= height * 1.02;
+            auto glyph = classify(raster, complete ? bounds : box, templates);
             if (glyph.score <= 0.37)
                 glyphs.push_back(glyph);
         }
@@ -876,7 +956,7 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             note.line = int(rowIndex);
             note.source = {box.x() * sourceScale, box.y() * sourceScale, box.width() * sourceScale,
                            box.height() * sourceScale};
-            note.confidence = glyph.score < 0.11 ? 0.97 : glyph.score < 0.19 ? 0.88 : 0.68;
+            note.confidence = glyph.confidence();
             note.durationTicks = TicksPerQuarter / (1 << underlineCount(raster, box));
             const double nextLeft = index + 1 < glyphs.size() ? glyphs[index + 1].box.left() : image.width();
             bool dotted = false;
@@ -936,8 +1016,6 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                     note.durationTicks += TicksPerQuarter;
             }
             note.octave = std::clamp(note.octave, -2, 2);
-            if (note.confidence < 0.8)
-                ++uncertain;
             result.score.notes.push_back(note);
         }
         // Full-height characters establish verse rows. Thin OCR "一" boxes may
@@ -1220,8 +1298,6 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                         found->keyOverride = letterKey(letter.text[0]);
                 }
         }
-    if (uncertain)
-        result.warnings << trText("messages.recognition.uncertain_notes").arg(uncertain);
     if ((hasRepeatSymbols || hasEnding) && (ambiguousRepeat || result.score.repeats.empty()))
         result.warnings << trText("messages.recognition.unpaired_repeats");
     if (!result.score.repeats.empty())
@@ -1241,13 +1317,41 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             << trText("messages.recognition.irregular_groups")
                    .arg(irregular);
     if (braced)
-    {
         recoverNumberedChords(raster, templates, systems, sourceScale, result.score);
-        result.staffPerformance = buildNumberedPerformance(result.score, systems);
+    const auto signs = accidentalTemplates();
+    bool hasAccidentals = false;
+    for (auto &note : result.score.notes)
+    {
+        const auto &source = note.source;
+        const QRect digit(qRound(source.x / sourceScale), qRound(source.y / sourceScale),
+                          qRound(source.width / sourceScale), qRound(source.height / sourceScale));
+        if (readAccidental(raster, digit, signs, note))
+            hasAccidentals = true;
+    }
+    if (hasAccidentals)
+        result.warnings << trText("messages.recognition.accidentals");
+    if (braced)
+    {
+        std::vector<int> readOnlyMeasures;
+        result.staffPerformance = buildNumberedPerformance(result.score, systems, &readOnlyMeasures);
+        result.warnings << trText("messages.recognition.read_only_parts");
+        if (!readOnlyMeasures.empty())
+        {
+            const auto count = readOnlyMeasures.size();
+            const auto end = std::unique(readOnlyMeasures.begin(), readOnlyMeasures.end());
+            QStringList measures;
+            for (auto it = readOnlyMeasures.begin(); it != end; ++it)
+                measures.append(QString::number(*it + 1));
+            result.warnings << trText("messages.recognition.read_only_review").arg(count).arg(measures.join(", "));
+        }
         result.debugText += QStringLiteral("Braced numbered systems=%1 performanceNotes=%2\n")
                                 .arg(systems.size())
                                 .arg(result.staffPerformance->notes.size());
     }
+    const auto uncertain = std::count_if(result.score.notes.begin(), result.score.notes.end(), [](const Note &note)
+                                         { return note.confidence < NumberedReviewThreshold; });
+    if (uncertain)
+        result.warnings << trText("messages.recognition.uncertain_notes").arg(uncertain);
     result.debugText += QStringLiteral("\n--- Local recognition ---\nrows=%1 notes=%2 uncertain=%3 "
                                        "irregularMeasures=%4 key=%5 bpm=%6 meter=%7/%8\n")
                             .arg(rows.size())

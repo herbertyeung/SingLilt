@@ -5,10 +5,10 @@
 
 #include "AccompanimentPanel.h"
 #include "MainWindow.h"
-#include "WorkspaceHeader.h"
 #include "MenuIcons.h"
 #include "ScoreView.h"
 #include "StaffNoteEditor.h"
+#include "WorkspaceHeader.h"
 #include "i18n/LanguageManager.h"
 #include <QAction>
 #include <QApplication>
@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 
 namespace singlilt
 {
@@ -84,6 +85,7 @@ MainWindow::MaterialState MainWindow::materialState() const
     state.selectedStaffNote = selectedStaffNote_;
     state.numberedComposition = project_.numberedComposition;
     state.activeVoice = activeNumberedVoice_;
+    state.inputTick = numberedInputTick_;
     return state;
 }
 void MainWindow::commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly)
@@ -165,13 +167,22 @@ void MainWindow::restoreMaterialState(const MaterialState &state)
         project_ = std::move(restored);
     }
     project_.numberedComposition = state.numberedComposition;
-    if (activeNumberedVoice_ != state.activeVoice)
-        numberedInputTick_ = 0;
+    numberedInputTick_ = state.inputTick;
     activeNumberedVoice_ = state.activeVoice;
     if (state.numberedScore)
-        project_.score = *state.numberedScore;
-    project_.score.notes = state.notes;
-    project_.score.repeats = state.repeats;
+    {
+        // Instrument and dynamics controls are independent of notation undo.
+        auto restored = *state.numberedScore;
+        restored.versePrograms = project_.score.versePrograms;
+        restored.baseVelocity = project_.score.baseVelocity;
+        restored.accentBeats = project_.score.accentBeats;
+        project_.score = std::move(restored);
+    }
+    else
+    {
+        project_.score.notes = state.notes;
+        project_.score.repeats = state.repeats;
+    }
     project_.warnings = state.warnings;
     if (project_.audioSource)
         project_.audioSource->lyricTimings = state.lyricTimings;
@@ -254,6 +265,8 @@ bool MainWindow::resolveNoteDraft()
 }
 void MainWindow::removeNote()
 {
+    if (busy_ || audioLoading_ || notePreviewLoading_)
+        return;
     if (project_.staffPerformance)
     {
         setStatus(!project_.staffImagePlayback && project_.notationStyle == NotationStyle::Numbered
@@ -270,9 +283,14 @@ void MainWindow::removeNote()
         commitNumberedScore(std::move(score), "ui.product.remove_note", next, false);
         return;
     }
-    if (project_.score.notes.size() == 1 && !numberedEditorActive())
+    if (project_.score.notes.size() == 1 && (!numberedEditorActive() || numberedImageReflow_))
     {
         showError(QStringLiteral("ui.error.last_note"));
+        return;
+    }
+    if (!project_.score.writtenMeasures.empty() || !project_.score.keyChanges.empty())
+    {
+        setStatus("ui.editor.structure_unavailable");
         return;
     }
     const auto before = materialState();
@@ -307,6 +325,48 @@ void MainWindow::removeNote()
     if (affected)
         setStatus("ui.product.repeat_adjusted", {QString::number(affected)});
 }
+void MainWindow::insertNumberedNoteAdjacent(bool before)
+{
+    if (!numberedEditorActive() || busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+        return;
+    if (selected_ < 0)
+    {
+        setStatus("ui.editor.select_note");
+        return;
+    }
+    auto score = project_.score;
+    if (score.notes.size() >= MaximumScoreNotes || !score.writtenMeasures.empty() || !score.keyChanges.empty())
+    {
+        setStatus("ui.editor.structure_unavailable");
+        return;
+    }
+    const int index = selected_ + (before ? 0 : 1);
+    Note note;
+    note.id = int(score.notes.size());
+    note.degree = 0;
+    note.durationTicks = inputDuration_;
+    note.line = score.notes[std::size_t(selected_)].line;
+    note.measure = score.notes[std::size_t(selected_)].measure;
+    note.hasImageAnchor = false;
+    score.notes.insert(score.notes.begin() + index, note);
+    if (index > 0)
+        score.notes[std::size_t(index) - 1].tieToNext = false;
+    for (auto &repeat : score.repeats)
+    {
+        if (repeat.firstNote >= std::size_t(index))
+            ++repeat.firstNote;
+        if (repeat.endNote > std::size_t(index))
+            ++repeat.endNote;
+        if (repeat.firstEndingNote >= index)
+            ++repeat.firstEndingNote;
+    }
+    if (commitNumberedScore(std::move(score), "ui.product.add_note", index, false))
+    {
+        setStatus("ui.editor.insert_pitch");
+        view_->setFocus(Qt::OtherFocusReason);
+    }
+}
+
 void MainWindow::insertNote(QPointF position)
 {
     if (numberedEditorActive())
@@ -316,22 +376,71 @@ void MainWindow::insertNote(QPointF position)
         setStatus("ui.staff.guide_only");
         return;
     }
-    if (!correctionMode_ || !resolveNoteDraft() || position.x() < 0 || position.y() < 0 ||
-        position.x() + 18 > project_.image.width() || position.y() + 24 > project_.image.height())
+    const bool numberedImage = canReflowNumberedImage();
+    if (!correctionMode_ || !resolveNoteDraft() ||
+        (!numberedImageReflow_ &&
+         (position.x() < 0 || position.y() < 0 || position.x() + 18 > project_.image.width() ||
+          position.y() + 24 > project_.image.height())))
         return;
+    auto &score = project_.score;
+    if (score.notes.size() == MaximumScoreNotes ||
+        (numberedImage && (!score.writtenMeasures.empty() || !score.keyChanges.empty())))
+    {
+        setStatus("ui.editor.structure_unavailable");
+        return;
+    }
     const auto before = materialState();
     Note note;
-    note.source = {position.x(), position.y(), 18, 24};
+    note.hasImageAnchor = !numberedImageReflow_;
+    if (note.hasImageAnchor)
+        note.source = {position.x(), position.y(), 18, 24};
     note.confidence = .5;
-    const int index = selected_ < 0 ? int(project_.score.notes.size()) : selected_ + 1;
-    note.id = int(project_.score.notes.size());
-    if (selected_ >= 0)
+    int index = selected_ < 0 ? int(score.notes.size()) : selected_ + 1;
+    int reference = selected_;
+    if (numberedImage && !numberedImageReflow_)
     {
-        note.line = project_.score.notes[size_t(selected_)].line;
-        note.measure = project_.score.notes[size_t(selected_)].measure;
+        // Insert by the printed row and column, not by the previously selected note.
+        double nearest = std::numeric_limits<double>::max();
+        for (int i = 0; i < int(score.notes.size()); ++i)
+        {
+            const auto &candidate = score.notes[std::size_t(i)];
+            if (!candidate.hasImageAnchor)
+                continue;
+            const double distance = std::abs(position.y() - candidate.source.y - candidate.source.height / 2);
+            if (distance < nearest)
+            {
+                reference = i;
+                nearest = distance;
+            }
+        }
+        if (reference >= 0 && nearest < std::numeric_limits<double>::max())
+        {
+            const int line = score.notes[std::size_t(reference)].line;
+            for (int i = 0; i < int(score.notes.size()); ++i)
+            {
+                const auto &candidate = score.notes[std::size_t(i)];
+                if (!candidate.hasImageAnchor || candidate.line != line)
+                    continue;
+                reference = i;
+                if (position.x() < candidate.source.x + candidate.source.width / 2)
+                {
+                    index = i;
+                    break;
+                }
+                index = i + 1;
+            }
+        }
     }
-    project_.score.notes.insert(project_.score.notes.begin() + index, note);
-    for (auto &repeat : project_.score.repeats)
+    note.id = int(score.notes.size());
+    if (reference >= 0)
+    {
+        note.line = score.notes[size_t(reference)].line;
+        note.measure = score.notes[size_t(reference)].measure;
+    }
+    score.notes.insert(score.notes.begin() + index, note);
+    if (numberedImage && index > 0)
+        score.notes[std::size_t(index) - 1].tieToNext = false;
+    for (auto &repeat : score.repeats)
     {
         if (repeat.firstNote >= size_t(index))
             ++repeat.firstNote;
@@ -370,16 +479,23 @@ void MainWindow::setCorrectionMode(bool correction)
         correctionModeButton_->setChecked(true);
     else
         practiceModeButton_->setChecked(true);
+    displayedScoreView()->setFocus(Qt::OtherFocusReason);
     QTimer::singleShot(0, view_, [this] { displayedScoreView()->refitIfAutomatic(); });
 }
 void MainWindow::refreshReviewStatus()
 {
     const auto count = std::count_if(project_.score.notes.begin(), project_.score.notes.end(),
-                                     [](const Note &note) { return note.confidence < .75; });
+                                     [](const Note &note) { return note.confidence < NumberedReviewThreshold; });
     if (reviewStatus_)
+    {
         reviewStatus_->setText(trText("ui.product.review_count").arg(count));
+        reviewStatus_->setVisible(count > 0);
+    }
     if (auto *next = findChild<QPushButton *>("nextUncertainNote"))
+    {
         next->setEnabled(count > 0);
+        next->setVisible(count > 0);
+    }
 }
 void MainWindow::nextUncertainNote()
 {
@@ -390,7 +506,7 @@ void MainWindow::nextUncertainNote()
     for (int offset = 1; offset <= count; ++offset)
     {
         const int index = (std::max(-1, selected_) + offset) % count;
-        if (project_.score.notes[size_t(index)].confidence < .75)
+        if (project_.score.notes[size_t(index)].confidence < NumberedReviewThreshold)
         {
             selectNote(index, false);
             view_->setCurrent(index, true);

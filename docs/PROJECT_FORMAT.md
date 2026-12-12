@@ -34,6 +34,11 @@ voices (`id`, `name`, `notes`); the root guide mirrors the first voice. Dynamics
 stored on authored notes. Voices use a shared instrument and the voice performance remains authoritative
 even when a legacy accompaniment is present.
 
+Recorded piano voices may include an optional `pianoHand` value of `"right"` or `"left"`. Voices of the same
+hand share a visual row but keep their own note timing. The first voice can be empty in a left-hand solo.
+Missing hand assignments keep the existing independent voice layout. Older readers can still play the voices
+but may show them separately and lose the grouping when saving.
+
 Schema 8 additionally requires `numberedComposition.structure`: stable measure IDs, optional inherited
 meter/BPM/tonic overrides, and repeat ranges with pass count and optional first-ending start. The
 performed timeline is derived, not saved twice. Structured practice loop endpoints use performed ticks.

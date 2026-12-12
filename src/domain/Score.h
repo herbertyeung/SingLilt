@@ -15,6 +15,7 @@ namespace singlilt
 {
 
 inline constexpr int TicksPerQuarter = 480;
+inline constexpr double NumberedReviewThreshold = 0.75;
 inline constexpr std::size_t MaximumScoreNotes = 100000;
 inline constexpr double MinimumScoreBpm = 1.0;
 inline constexpr double MaximumScoreBpm = 1000.0;
@@ -82,6 +83,8 @@ struct Note
     int dynamicLevel = 0; // 0 inherits; 1..6 are pp, p, mp, mf, f, ff.
     bool accent = false;
     bool staccato = false;
+    bool openingParenthesis = false;
+    bool closingParenthesis = false;
     bool operator==(const Note &) const = default;
 };
 
@@ -118,6 +121,7 @@ struct Score
     bool accentBeats = true;
     std::vector<WrittenMeasure> writtenMeasures;
     std::vector<KeyChange> keyChanges;
+    int pickupTicks = -1; // Unspecified; zero explicitly uses a full opening bar.
     bool operator==(const Score &) const = default;
 };
 

@@ -11,11 +11,19 @@
 namespace singlilt
 {
 inline constexpr int MaximumNumberedVoices = 8;
+enum class PianoHand
+{
+    Unspecified,
+    Right,
+    Left
+};
+
 struct NumberedVoice
 {
     int id = 1;
     std::string name;
     std::vector<Note> notes;
+    PianoHand hand = PianoHand::Unspecified;
     bool operator==(const NumberedVoice &) const = default;
 };
 struct NumberedMeasure

@@ -19,6 +19,12 @@ The CLI uses the same domain, recognition and persistence code as the desktop ap
 
 `application` contains staff correction and position/timing mapping. `practice` coordinates lesson sessions. `audio` owns transport, synthesis, microphone capture and pitch detection.
 
+The editor and piano dialog use `PianoSession` for live notes and sustain, `PianoBeatClock` for count-in and click cues, and `PianoTakeView` for the scrolling preview. Capture times use 48 kHz frames. The sampled backend tracks physical key times on a monotonic clock. PianoNative supplies its final sample timestamps when available. Clicks and sustained sound do not extend recorded key presses.
+
+`PianoTranscription` converts a take into voices. The editor inserts them as one undoable change and retains the unquantized take until the next edit. While recording, a draft can include the pending music without replacing the open project. The separate piano dialog creates a new project only after the user accepts the take.
+
+The physical key binding determines the hand before capture. Navigation and number-pad keys play the melody, typing keys play the left hand, and on-screen keys default to the melody. Both hands share the first onset. Chord tones keep their own durations in additional voices grouped with the same hand during preview, editing and export. Takes without hand information retain the original voice allocation.
+
 ## Import, persistence and UI
 
 `recognition` produces candidates and source anchors. Long-running recognition uses existing task objects and cancellation; candidates do not replace the current project until accepted.

@@ -6,6 +6,7 @@
 set(CORE_FILES
     src/domain/NumberedComposition.h src/domain/NumberedComposition.cpp src/domain/NumberedScoreStructure.cpp
     src/application/NumberedCompositionEditing.h src/application/NumberedCompositionEditing.cpp
+    src/application/PianoTranscription.h src/application/PianoTranscription.cpp
     src/domain/NumberedEditing.h src/domain/NumberedEditing.cpp
     src/audio/OutputLevel.h src/audio/OutputLevel.cpp
     src/audio/PitchDetector.h src/audio/PitchDetector.cpp
@@ -22,6 +23,7 @@ set(CORE_FILES
 )
 
 set(NUMBERED_RECOGNITION_FILES
+    src/ui/NotationRenderer.h src/ui/NotationRenderer.cpp
     src/storage/NumberedCompositionStore.h src/storage/NumberedCompositionStore.cpp
     src/recognition/LocalRecognizer.h src/recognition/LocalRecognizer.cpp
     src/recognition/CloudRecognizer.h src/recognition/CloudRecognizer.cpp
@@ -43,6 +45,12 @@ set(APP_FILES
     src/ui/ScorePropertiesPanel.h src/ui/ScorePropertiesPanel.cpp
     src/ui/NewScoreDialog.h src/ui/NewScoreDialog.cpp
     src/ui/PianoKeyboard.h src/ui/PianoKeyboard.cpp
+    src/ui/PianoBeatClock.h src/ui/PianoBeatClock.cpp
+    src/ui/PianoInputPanel.h src/ui/PianoInputPanel.cpp
+    src/ui/PianoTakeView.h src/ui/PianoTakeView.cpp
+    src/ui/PianoPerformanceDialog.h src/ui/PianoPerformanceDialog.cpp
+    src/ui/ScoreOutput.h src/ui/ScoreOutput.cpp
+    src/audio/PianoSession.h src/audio/PianoSession.cpp
     src/ui/MainWindowNumberedEditor.cpp
     ${NUMBERED_RECOGNITION_FILES}
     src/platform/RuntimePaths.h
@@ -145,7 +153,6 @@ set(APP_FILES
     src/ui/MainWindowProject.cpp
     src/ui/MainWindowStaff.cpp
     src/ui/MenuIcons.h src/ui/MenuIcons.cpp
-    src/ui/NotationRenderer.h src/ui/NotationRenderer.cpp
     src/ui/OptionsDialog.h src/ui/OptionsDialog.cpp
     src/ui/PitchCurve.h src/ui/PitchCurve.cpp
     src/ui/PracticeScore.h src/ui/PracticeScore.cpp

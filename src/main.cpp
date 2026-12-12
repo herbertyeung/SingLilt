@@ -114,7 +114,7 @@ int main(int argc, char **argv)
         if (args.isSet("gm-soundfont") && !window.player().setGmSoundFontPath(args.value("gm-soundfont")))
             throw std::runtime_error(window.player().errorString().toStdString());
         window.show();
-        if (args.isSet("classroom") || (app.arguments().size() == 1 && window.appSettings().startupClassroom))
+        if (args.isSet("classroom"))
             window.openClassroom();
         runWindowDiagnostics(window, languages, themes, args, app);
         return app.exec();
