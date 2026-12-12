@@ -152,25 +152,31 @@ class ProjectProbe final : public QObject
     }
     void dialogAction(const char *name, const std::function<void(QDialog *)> &test)
     {
-        QObject lifetime;
-        QTimer::singleShot(100, &lifetime,
-                           [&]
-                           {
-                               auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                               try
-                               {
-                                   if (!dialog)
-                                       throw std::runtime_error("Expected modal dialog");
-                                   test(dialog);
-                               }
-                               catch (const std::exception &error)
-                               {
-                                   check(QString::fromUtf8(error.what()), false);
-                                   if (dialog)
-                                       dialog->reject();
-                               }
-                           });
+        QTimer responder;
+        bool handled = false;
+        connect(&responder, &QTimer::timeout, this,
+                [&]
+                {
+                    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    // New opens the score setup first. The unsaved prompt follows after that dialog closes.
+                    if (!dialog || !dialog->isVisible() || dialog->objectName() == "newScoreDialog")
+                        return;
+                    responder.stop();
+                    handled = true;
+                    try
+                    {
+                        test(dialog);
+                    }
+                    catch (const std::exception &error)
+                    {
+                        check(QString::fromUtf8(error.what()), false);
+                        dialog->reject();
+                    }
+                });
+        responder.start(20);
         action(name);
+        if (!handled)
+            throw std::runtime_error("Expected modal dialog");
     }
     void choose(const char *name, const QString &path)
     {

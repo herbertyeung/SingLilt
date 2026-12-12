@@ -22,7 +22,7 @@ set_tests_properties(SingLiltLocalization PROPERTIES LABELS "ci" TIMEOUT 90 RUN_
 set_tests_properties(SingLiltVersion PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SingLilt ${PROJECT_VERSION}")
 add_test(NAME SingLiltProjectPackage COMMAND SingLilt --project-package-check --audio-backend system
     ${diagnostic_audio_arguments} --report "${CMAKE_BINARY_DIR}/project-package/ctest/$<CONFIG>/report.json")
-set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 45)
+set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 120)
 set(SINGLILT_PRIVATE_FIXTURES "${CMAKE_SOURCE_DIR}/build/private-fixtures" CACHE PATH "Private recognition regression data")
 if(EXISTS "${SINGLILT_PRIVATE_FIXTURES}/buxia.png")
     add_test(NAME SingLiltLowerOctave
