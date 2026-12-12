@@ -286,45 +286,68 @@ Glyph classify(const Raster &raster, const QRect &box, const std::vector<Templat
     return result;
 }
 
-std::vector<Template> accidentalTemplates(int pageThreshold)
+std::vector<Template> accidentalTemplates(int threshold)
 {
     std::vector<Template> result;
     QFont font("Microsoft YaHei UI");
     font.setPixelSize(17);
+    // Fractional glyph origins can shift a one-pixel stem between adjacent columns.
     for (const int alter : {-1, 0, 1})
-    {
-        QImage image(40, 40, QImage::Format_RGB32);
-        image.fill(Qt::white);
+        for (const double offset : {0.0, 0.25, 0.5, 0.75})
         {
-            QPainter painter(&image);
-            painter.setFont(font);
-            painter.setPen(QColor("#182C4C"));
-            // The musical flat, natural and sharp are consecutive Unicode characters.
-            painter.drawText(QPointF(8, 28), QString(QChar(0x266e + alter)));
+            QImage image(40, 40, QImage::Format_RGB32);
+            image.fill(Qt::white);
+            {
+                QPainter painter(&image);
+                painter.setRenderHint(QPainter::TextAntialiasing);
+                painter.setFont(font);
+                painter.setPen(QColor("#182C4C"));
+                // The musical flat, natural and sharp are consecutive Unicode characters.
+                painter.drawText(QPointF(8 + offset, 28), QString(QChar(0x266e + alter)));
+            }
+            // A separate threshold for the isolated glyph can change thin, antialiased strokes.
+            const Raster raster{image.convertToFormat(QImage::Format_Grayscale8), threshold, {}};
+            const auto box = tightBox(raster, image.rect());
+            if (!box.isEmpty())
+                result.push_back({alter, normalized(raster, box), double(box.width()) / box.height()});
         }
-        // A separate threshold for the isolated glyph can change thin, antialiased strokes.
-        const Raster raster{image.convertToFormat(QImage::Format_Grayscale8), pageThreshold, {}};
-        const auto box = tightBox(raster, image.rect());
-        if (!box.isEmpty())
-            result.push_back({alter, normalized(raster, box), double(box.width()) / box.height()});
-    }
     return result;
 }
 
-bool readAccidental(const Raster &raster, const QRect &digit, const std::vector<Template> &signs, Note &note)
+bool readAccidental(const Raster &raster, const Raster &marks, const QRect &digit,
+                    const std::vector<Template> &signs, Note &note)
 {
     if (note.degree == 0)
         return false;
     const int height = digit.height();
+    const auto plausible = [&](const QRect &box)
+    {
+        const int gap = digit.left() - box.right();
+        // Fallback fonts can place a short sharp or flat just above the digit's midpoint.
+        return gap > 0 && gap <= height * 0.65 && box.height() >= height * 0.25 && box.height() <= height * 0.85 &&
+               box.width() >= 3 && box.width() <= box.height() && box.bottom() >= digit.top() &&
+               box.bottom() <= digit.top() + height * 0.85 && box.top() <= digit.top() + height * 0.5;
+    };
+    // Thin strokes can break into several components. Match all ink left of the digit first.
+    const QRect region(digit.left() - height, digit.top() - height / 3, height, height + height / 3);
+    const auto joined = tightBox(marks, region);
+    if (joined.isEmpty())
+        return false;
+    if (plausible(joined))
+    {
+        const auto sign = classify(marks, joined, signs);
+        if (sign.score < 0.16)
+        {
+            note.accidental = sign.digit;
+            note.confidence = std::min(note.confidence, 0.68);
+            return true;
+        }
+    }
+    // A nearby barline or another symbol can contaminate the full window.
     const Component *candidate = nullptr;
     for (const auto &component : raster.components)
     {
-        const auto &box = component.box;
-        const int gap = digit.left() - box.right();
-        // Fallback fonts can place a short sharp or flat just above the digit's midpoint.
-        if (gap <= 0 || gap > height * 0.65 || box.height() < height * 0.25 || box.height() > height * 0.85 ||
-            box.width() < 3 || box.width() > box.height() || box.bottom() < digit.top() ||
-            box.bottom() > digit.top() + height * 0.85 || box.top() > digit.top() + height * 0.5)
+        if (!plausible(component.box))
             continue;
         // A small raised sign is independent of the digit match. Even a close match needs review.
         note.confidence = std::min(note.confidence, 0.68);
@@ -334,7 +357,7 @@ bool readAccidental(const Raster &raster, const QRect &digit, const std::vector<
     }
     if (!candidate)
         return false;
-    const auto sign = classify(raster, candidate->box, signs);
+    const auto sign = classify(marks, candidate->box, signs);
     if (sign.score < 0.16)
         note.accidental = sign.digit;
     return true;
@@ -1315,19 +1338,19 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             ++irregular;
     }
     if (irregular)
-        result.warnings
-            << trText("messages.recognition.irregular_groups")
-                   .arg(irregular);
+        result.warnings << trText("messages.recognition.irregular_groups").arg(irregular);
     if (braced)
         recoverNumberedChords(raster, templates, systems, sourceScale, result.score);
-    const auto signs = accidentalTemplates(raster.threshold);
+    // Recover faint strokes locally without admitting extra noise in the digit and rhythm detectors.
+    const Raster marks{raster.gray, std::max(180, raster.threshold), {}};
+    const auto signs = accidentalTemplates(marks.threshold);
     bool hasAccidentals = false;
     for (auto &note : result.score.notes)
     {
         const auto &source = note.source;
         const QRect digit(qRound(source.x / sourceScale), qRound(source.y / sourceScale),
                           qRound(source.width / sourceScale), qRound(source.height / sourceScale));
-        if (readAccidental(raster, digit, signs, note))
+        if (readAccidental(raster, marks, digit, signs, note))
             hasAccidentals = true;
     }
     if (hasAccidentals)

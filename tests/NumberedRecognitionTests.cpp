@@ -97,6 +97,17 @@ void checkPrintedAccidentals()
                   "Printed marks must preserve the surrounding digits, rhythm and octave");
             if (i == 7 && accidental != 0)
             {
+                if (note.accidental != accidental || note.confidence >= NumberedReviewThreshold)
+                {
+                    const auto &digit = note.source;
+                    std::cerr << "Printed mark and digit: " << digit.width << 'x' << digit.height << '\n';
+                    for (int y = int(digit.y) - 6; y < digit.y + digit.height; ++y)
+                    {
+                        for (int x = int(digit.x) - 24; x < digit.x + digit.width; ++x)
+                            std::cerr << "##+."[qGray(page.pixel(x, y)) / 64];
+                        std::cerr << '\n';
+                    }
+                }
                 check(midiPitch(note, 0) == 65 + accidental && note.confidence < NumberedReviewThreshold,
                       "A printed sharp or flat must sound correctly and be flagged for review");
                 check(recognized.warnings.contains(trText("messages.recognition.accidentals")),
@@ -105,6 +116,25 @@ void checkPrintedAccidentals()
             else
                 check(note.accidental == 0 && note.confidence >= NumberedReviewThreshold,
                       "Plain printed notes must stay unaltered and out of the review queue");
+        }
+        if (accidental == 1)
+        {
+            // Simulate an antialiased sharp whose thin stems break at the page threshold.
+            const auto &box = score.notes[7].source;
+            const QRect area(int(box.x) - 20, int(box.y), 19, int(box.height));
+            QRect ink;
+            for (int y = area.top(); y <= area.bottom(); ++y)
+                for (int x = area.left(); x <= area.right(); ++x)
+                    if (qGray(page.pixel(x, y)) < 160)
+                        ink |= QRect(x, y, 1, 1);
+            check(ink.isValid(), "The printed fixture must contain a sharp");
+            for (int x = ink.left(); x <= ink.right(); ++x)
+                if (qGray(page.pixel(x, ink.center().y())) < 160)
+                    page.setPixel(x, ink.center().y(), qRgb(175, 175, 175));
+            const auto faint = LocalRecognizer::recognize(page, "faint-sharp.png");
+            check(faint.score.notes.size() == 16 && midiPitch(faint.score.notes[7], 0) == 66 &&
+                      faint.score.notes[7].confidence < NumberedReviewThreshold,
+                  "A sharp with faint stems must stay audible and flagged for review");
         }
     }
 }
