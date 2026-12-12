@@ -509,9 +509,18 @@ class StaffRecognitionProbe final : public QObject
                 });
         answer.start(10);
         start();
-        // Local recognition clears its busy flag before entering the confirmation's nested event loop.
-        const bool finished =
-            waitUntil([&] { return (confirmed || unexpectedDialog) && !window_.isRecognizing(); }, 15000);
+        // During the confirmation's nested event loop both recognizers can be idle.
+        // An accepted request must leave Idle before we can observe its completion.
+        const bool finished = waitUntil(
+            [&]
+            {
+                if (unexpectedDialog)
+                    return true;
+                if (!confirmed || window_.isRecognizing())
+                    return false;
+                return choice == QMessageBox::Cancel || task.state() != TaskState::Idle;
+            },
+            15000);
         answer.stop();
         check("Source preview precedes sending and any discard prompt", confirmed && !unexpectedDialog);
         check("Recognition completes after source confirmation", finished);
