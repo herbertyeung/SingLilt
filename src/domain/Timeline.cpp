@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "Timeline.h"
+#include "NumberedEditing.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -160,27 +161,44 @@ void validateWrittenMeasures(const Score &score, Timeline &timeline, std::int64_
 
 void appendWrittenMetronomeBeats(const Score &score, Timeline &timeline)
 {
-    if (score.writtenMeasures.empty())
+    const int pickup = numberedPickupTicks(score);
+    if (score.writtenMeasures.empty() && !pickup)
         return;
+    std::vector<std::int64_t> noteStarts{0};
+    for (const auto &note : score.notes)
+        noteStarts.push_back(noteStarts.back() + note.durationTicks);
+
     std::vector<MetronomeBeat> sourceBeats;
-    for (std::size_t i = 0; i < score.writtenMeasures.size(); ++i)
+    const auto appendBar = [&](std::int64_t start, std::int64_t end, int beatTicks, bool weakOpening)
     {
-        const auto &measure = score.writtenMeasures[i];
-        const int beatTicks = ticksPerMetronomeBeat(measure);
-        const bool pickup = i == 0 && measure.durationTicks < ticksPerBar(measure);
-        for (auto tick = measure.startTick; tick < measure.startTick + measure.durationTicks; tick += beatTicks)
+        for (auto tick = start; tick < end; tick += beatTicks)
         {
             if (sourceBeats.size() >= MaximumMetronomeBeats)
             {
                 error(timeline, "messages.domain.metronome_limit");
-                return;
+                return false;
             }
-            sourceBeats.push_back({tick, tick == measure.startTick && !pickup});
+            sourceBeats.push_back({tick, tick == start && !weakOpening});
         }
+        return true;
+    };
+    if (pickup)
+    {
+        const int bar = ticksPerBar(score);
+        const int beat = ticksPerMetronomeBeat(score);
+        if (!appendBar(0, std::min<std::int64_t>(pickup, noteStarts.back()), beat, true))
+            return;
+        for (std::int64_t start = pickup; start < noteStarts.back(); start += bar)
+            if (!appendBar(start, std::min(start + bar, noteStarts.back()), beat, false))
+                return;
     }
-    std::vector<std::int64_t> noteStarts{0};
-    for (const auto &note : score.notes)
-        noteStarts.push_back(noteStarts.back() + note.durationTicks);
+    for (const auto &measure : score.writtenMeasures)
+    {
+        const bool weakOpening = measure.startTick == 0 && measure.durationTicks < ticksPerBar(measure);
+        if (!appendBar(measure.startTick, measure.startTick + measure.durationTicks,
+                       ticksPerMetronomeBeat(measure), weakOpening))
+            return;
+    }
     for (const auto &event : timeline.events)
     {
         const auto sourceStart = noteStarts[event.sourceNoteIndex];

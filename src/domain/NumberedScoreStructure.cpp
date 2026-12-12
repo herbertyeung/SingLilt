@@ -167,8 +167,12 @@ Timeline compositionTimeline(const Score &metadata, const NumberedComposition &c
         {
             const auto beatTicks = ticksPerMetronomeBeat(score);
             const auto barTicks = ticksPerBar(score);
-            for (std::int64_t tick = 0; tick < end; tick += beatTicks)
-                timeline.metronomeBeats.push_back({tick, tick % barTicks == 0});
+            const auto pickup = numberedPickupTicks(score);
+            timeline.metronomeBeats.clear();
+            for (std::int64_t tick = 0; tick < std::min<std::int64_t>(end, pickup); tick += beatTicks)
+                timeline.metronomeBeats.push_back({tick, false});
+            for (std::int64_t tick = pickup; tick < end; tick += beatTicks)
+                timeline.metronomeBeats.push_back({tick, (tick - pickup) % barTicks == 0});
             timeline.durationTicks = end;
         }
         return timeline;

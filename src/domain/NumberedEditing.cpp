@@ -33,6 +33,13 @@ int numberedPickupTicks(const Score &score)
                : 0;
 }
 
+std::int64_t numberedTickLimit(const Score &score)
+{
+    const int bar = ticksPerBar(score);
+    const int pickup = numberedPickupTicks(score);
+    return std::int64_t(MaximumEditorBars - 1) * bar + (pickup ? pickup : bar);
+}
+
 int inferredNumberedPickupTicks(const Score &score)
 {
     if (score.notes.size() < 2 || !score.writtenMeasures.empty())
@@ -86,7 +93,7 @@ bool appendNumberedNote(Score &score, std::int64_t tick, Note note, std::int64_t
     const int barTicks = ticksPerBar(score);
     if (!canRestructureNumberedScore(score) || tick < end || note.durationTicks <= 0 ||
         note.durationTicks > MaximumNoteDurationTicks ||
-        tick + note.durationTicks > (limit ? limit : std::int64_t(MaximumEditorBars) * barTicks))
+        tick > (limit ? limit : numberedTickLimit(score)) - note.durationTicks)
         return false;
     const auto gap = tick - end;
     const auto rests = (gap + barTicks - 1) / barTicks;

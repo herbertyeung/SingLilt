@@ -121,7 +121,13 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
             bool passed = true;
             try
             {
-                const auto trigger = [&window](const char *name) { window.findChild<QAction *>(name)->trigger(); };
+                const auto trigger = [&window](const char *name)
+                {
+                    auto *action = window.findChild<QAction *>(name);
+                    if (!action)
+                        throw std::runtime_error(name);
+                    action->trigger();
+                };
                 check("Launch opens a clean, editable four-bar numbered project",
                       window.numberedEditorActive() && !window.hasUnsavedChanges() && window.view_->hasFocus() &&
                           window.project_.score.notes.empty() && window.numberedLayout_.slots.size() == 16 &&

@@ -173,7 +173,7 @@ NumberedComposition transcribePianoTake(std::span<const PianoRecordedNote> notes
             throw std::invalid_argument("ui.editor.piano_invalid_take");
     const auto firstFrame = std::ranges::min_element(ordered, {}, &PianoRecordedNote::startFrame)->startFrame;
     const int pickup = numberedPickupTicks(metadata);
-    const auto tickLimit = std::int64_t(MaximumEditorBars - 1) * barTicks + (pickup ? pickup : barTicks);
+    const auto tickLimit = numberedTickLimit(metadata);
     const double framesPerGrid = CaptureSampleRate * 60.0 * gridTicks / (metadata.bpm * TicksPerQuarter);
     const auto quantize = [gridTicks, tickLimit, framesPerGrid](std::uint64_t frames)
     {
@@ -189,8 +189,7 @@ NumberedComposition transcribePianoTake(std::span<const PianoRecordedNote> notes
     std::ranges::sort(ordered, {},
                       [&](const PianoRecordedNote &note)
                       {
-                          const auto onset =
-                              split ? std::uint64_t(quantize(note.startFrame - firstFrame)) : note.startFrame;
+                          const auto onset = quantize(note.startFrame - firstFrame);
                           return std::tuple{onset, -note.midi, note.startFrame, note.endFrame, note.held};
                       });
     std::vector<PianoLane> lanes;
@@ -278,9 +277,7 @@ NumberedComposition insertPianoTake(const Score &metadata, const NumberedComposi
     if (!canInsertPianoTake(metadata, original) || !canInsertPianoTake(metadata, take))
         throw std::invalid_argument("ui.editor.structure_unavailable");
 
-    const auto barTicks = ticksPerBar(metadata);
-    const auto pickup = numberedPickupTicks(metadata);
-    const auto limit = std::int64_t(MaximumEditorBars - 1) * barTicks + (pickup ? pickup : barTicks);
+    const auto limit = numberedTickLimit(metadata);
     const auto length = compositionDuration(take);
     if (metadata.editorMinimumBars > MaximumEditorBars ||
         std::max(tick, compositionDuration(original)) > limit - length)

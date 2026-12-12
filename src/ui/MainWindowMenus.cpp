@@ -256,6 +256,8 @@ void MainWindow::openOptions(int page)
 
 bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
 {
+    if (!c.classroom && c.score.pickupTicks > 0 && c.score.pickupTicks >= ticksPerBar(c.score))
+        throw SettingsValidationError("optionsCurrentMeterTop", trText("ui.editor.invalid_structure"));
     if (!c.classroom && project_.staffPerformance &&
         (c.score.tonic != project_.score.tonic || c.score.beatsPerBar != project_.score.beatsPerBar ||
          c.score.beatUnit != project_.score.beatUnit))
