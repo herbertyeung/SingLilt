@@ -1105,6 +1105,10 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     check("Opening bar dialog and renderer use the chosen two-beat pickup",
                           window.project_.score.pickupTicks == 2 * TicksPerQuarter &&
                               measures.front().end == 2 * TicksPerQuarter && engraved.notes[2].measure == 1);
+                    const auto beforeMeterChange = projectToJson(window.project_);
+                    window.meterTop_->setValue(2);
+                    check("A meter that would turn the pickup into a full bar is rejected atomically",
+                          window.meterTop_->value() == 4 && projectToJson(window.project_) == beforeMeterChange);
                     const auto path = folder + "/numbered-edit-fix.jpp";
                     saveProject(path, window.project_);
                     const auto reopened = loadProject(path);

@@ -47,8 +47,7 @@ bool appendImageEditorNote(Score &score, std::int64_t tick, Note note)
     const auto end = numberedDuration(score);
     const int barTicks = ticksPerBar(score);
     if (!score.writtenMeasures.empty() || barTicks <= 0 || tick < end || note.durationTicks <= 0 ||
-        note.durationTicks > MaximumNoteDurationTicks ||
-        tick + note.durationTicks > std::int64_t(MaximumEditorBars) * barTicks)
+        note.durationTicks > MaximumNoteDurationTicks || tick > numberedTickLimit(score) - note.durationTicks)
         return false;
 
     auto gap = tick - end;
@@ -166,6 +165,12 @@ void MainWindow::applyNumberedMetadata(Score score)
 {
     if (!resolveNoteDraft())
     {
+        refreshNumberedEditor();
+        return;
+    }
+    if (score.pickupTicks > 0 && score.pickupTicks >= ticksPerBar(score))
+    {
+        setStatus("ui.editor.invalid_structure");
         refreshNumberedEditor();
         return;
     }

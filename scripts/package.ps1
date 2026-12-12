@@ -22,6 +22,16 @@ if (-not ([IO.Path]::GetFullPath($executable).StartsWith([IO.Path]::GetFullPath(
     throw 'The package executable must belong to the selected Release runtime.'
 }
 if (-not (Test-Path -LiteralPath $executable)) { throw 'Build the application before packaging.' }
+$backendFile = Join-Path $runtime 'piano-backend.txt'
+if (-not (Test-Path -LiteralPath $backendFile -PathType Leaf)) {
+    throw 'Rebuild the Release runtime to identify its piano backend before packaging.'
+}
+$backend = (Get-Content -LiteralPath $backendFile -Raw).Trim()
+if ($backend -notin 'native', 'sampled') { throw 'Unknown piano backend in the Release runtime.' }
+if ($backend -eq 'native' -and -not $IncludePiano) {
+    throw 'This build requires -IncludePiano. For a standard package, rebuild without PianoNative.'
+}
+if ($IncludePiano -and $backend -ne 'native') { throw 'Build with PianoNative before using -IncludePiano.' }
 if ($IncludePiano) {
     foreach ($required in 'Qt6Multimedia.dll', 'multimedia/windowsmediaplugin.dll', 'piano/htpiano.dll',
                           'piano/instruments.htbank', 'piano/DLL-LICENSE.txt', 'piano/licenses/BANK-NOTICE.txt') {

@@ -441,7 +441,7 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
     {
         if (!loading_)
         {
-            if (project_.numberedComposition || canReflowNumberedImage())
+            if (numberedEditorActive() || project_.numberedComposition || canReflowNumberedImage())
             {
                 auto score = project_.score;
                 score.beatsPerBar = meterTop_->value();

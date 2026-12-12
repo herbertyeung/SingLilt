@@ -68,6 +68,11 @@ void pianoTakeChords()
     const auto composition = transcribePianoTake(notes, score, 120);
     const PianoRecordedNote reversed[]{{72, 6000, 18000}, {67, 0, 12000}, {60, 400, 24400}};
     check(composition == transcribePianoTake(reversed, score, 120), "Chord transcription ignores release order");
+    const PianoRecordedNote lowFirst[]{{60, 0, 24000}, {67, 400, 12400}};
+    const auto simultaneous = transcribePianoTake(lowFirst, score, 120);
+    check(simultaneous.voices.size() == 2 && simultaneous.voices[0].notes.front().degree == 5 &&
+              simultaneous.voices[1].notes.front().degree == 1,
+          "Unassigned chord tones on the same grid line are ordered by pitch despite key jitter");
     check(composition.voices.size() == 3, "Overlapping held pitches keep independent voices");
     const auto plan = compositionPlaybackPlan(score, composition);
     check(plan.events.size() == 3 && plan.events[0].startTick == 0 && plan.events[0].durationTicks == 240 &&
@@ -165,6 +170,8 @@ void pianoTakeRoundingAndLimits()
     check(!rejected(boundary, 120), "A take can end exactly at the pickup-adjusted bar limit");
     boundary[0].endFrame += 6000;
     check(rejected(boundary, 120), "One extra subdivision after the pickup-adjusted limit is rejected");
+    check(!appendNumberedNote(score, numberedTickLimit(score), Note{}),
+          "Manual note entry respects the same pickup-adjusted bar limit");
     score.pickupTicks = 0;
     std::vector<PianoRecordedNote> chord;
     for (int pitch = 60; pitch <= 68; ++pitch)
@@ -1639,6 +1646,19 @@ void writtenMeasuresAndMetronome()
     pickup.writtenMeasures.clear();
     check(buildTimeline(pickup).metronomeBeats.empty(),
           "Legacy scores keep the existing audio metronome fallback");
+    pickup.pickupTicks = 480;
+    const auto authored = buildTimeline(pickup);
+    check(authored.valid() && authored.metronomeBeats.size() == 5 && !authored.metronomeBeats[0].downbeat &&
+              authored.metronomeBeats[1].startTick == 480 && authored.metronomeBeats[1].downbeat &&
+              !authored.metronomeBeats.back().downbeat,
+          "The first authored downbeat follows the pickup");
+    pickup.pickupTicks = 240;
+    pickup.notes.front().durationTicks = 240;
+    const auto shortOpening = compositionTimeline(pickup, {{{1, "Lead", pickup.notes}}, 2});
+    check(shortOpening.valid() && shortOpening.metronomeBeats.size() == 5 &&
+              !shortOpening.metronomeBeats.front().downbeat && shortOpening.metronomeBeats[1].startTick == 240 &&
+              shortOpening.metronomeBeats[1].downbeat,
+          "A fractional pickup resets the metronome grid for composition playback");
 }
 
 } // namespace

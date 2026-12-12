@@ -4,6 +4,18 @@
 
 set(SINGLILT_PIANO_NATIVE_ROOT "" CACHE PATH "PianoNative SDK checkout with a built dist directory")
 set(SINGLILT_PIANO_NATIVE_LICENSE "" CACHE FILEPATH "Optional PianoNative library redistribution license")
+if(WIN32)
+    # Bind the package check to the last linked executable, even when an old piano directory remains.
+    set(piano_backend "sampled")
+    if(SINGLILT_PIANO_NATIVE_ROOT)
+        set(piano_backend "native")
+    endif()
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/generated/piano-backend.txt" CONTENT "${piano_backend}\n")
+    add_custom_command(TARGET SingLilt POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/generated/piano-backend.txt"
+            "$<TARGET_FILE_DIR:SingLilt>/piano-backend.txt"
+        VERBATIM)
+endif()
 if(NOT SINGLILT_PIANO_NATIVE_ROOT)
     return()
 endif()

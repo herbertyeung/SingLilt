@@ -31,6 +31,7 @@ QPushButton#play {
     min-width: 72px;
     padding: 7px 10px;
 }
+QPushButton#play:focus { border: 2px solid palette(highlighted-text); padding: 5px 8px; }
 QPushButton#play:disabled { background: palette(alternate-base); color: palette(placeholder-text); }
 QLabel#title { font-size: 18px; font-weight: 600; }
 QLabel#subtitle, QLabel#inspectorHint { color: palette(placeholder-text); font-size: 12px; }
@@ -117,6 +118,8 @@ QToolBar#documentCommands QToolButton#editorSave { border-color: palette(mid); }
 QWidget#workspaceMode { background: palette(alternate-base); border-radius: 6px; }
 QWidget#workspaceMode QPushButton { border: 0; padding: 5px 14px; background: transparent; }
 QWidget#workspaceMode QPushButton:checked { background: palette(highlight); color: palette(highlighted-text); }
+QWidget#workspaceMode QPushButton:focus { border: 2px solid palette(highlight); padding: 3px 12px; }
+QWidget#workspaceMode QPushButton:checked:focus { border-color: palette(highlighted-text); }
 QWidget#editorPanelToggles QPushButton { background: transparent; border: 1px solid transparent; padding: 3px 9px; }
 QWidget#editorPanelToggles QPushButton:checked { background: palette(alternate-base); color: palette(link); border-color: palette(mid); }
 QWidget#editorPanelToggles QPushButton:focus, QToolBar#documentCommands QToolButton:focus {
