@@ -30,9 +30,9 @@ Start with a built-in exercise, or import your own material, check it, and save 
 
 [Quick start](docs/QUICK_START.md) · [Options](docs/OPTIONS.md) · [Staff notation](docs/STAFF_NOTATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-### macOS development
+### macOS Beta
 
-The local macOS implementation uses C++20 and Qt 6. See [macOS build instructions](docs/MACOS.md). The current desktop preset is Apple Silicon / macOS 26; Intel and older macOS compatibility have not been verified. Mac packages are not published yet.
+Download the macOS 26 Beta ZIP for Apple Silicon from [Releases](https://github.com/herbertyeung/SingLilt/releases/latest). Extract it and move SingLilt.app to Applications. The app is ad hoc signed and has no Apple notarization. See the [macOS notes](docs/MACOS.md) for details.
 
 ### Build from source on Windows
 
@@ -62,7 +62,7 @@ For Ubuntu source builds and distribution packages, see [Linux development](docs
 
 [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Project format](docs/PROJECT_FORMAT.md) · [Release process](docs/RELEASING.md) · [Changelog](CHANGELOG.md)
 
-CI builds and tests Windows and Ubuntu separately. A version tag builds the Windows installer/portable ZIP and Ubuntu tar archive with SHA256 files, then creates a draft release for review before publication.
+CI tests Windows, Ubuntu and macOS. A version tag builds the Windows installer and portable ZIP, Ubuntu tar archive and macOS Beta ZIP with SHA256 files, then creates a draft release for review.
 
 ### License
 
@@ -96,9 +96,9 @@ Windows core 包含钢琴音源与本地五线谱识别组件，不依赖外部 
 
 [快速入门](docs/QUICK_START.md) · [选项](docs/OPTIONS.md) · [五线谱](docs/STAFF_NOTATION.md) · [排障](docs/TROUBLESHOOTING.md)
 
-### macOS 本地开发
+### macOS Beta
 
-Mac 版本与 Windows 共用 C++20 和 Qt 6 代码，见 [macOS 构建说明](docs/MACOS.md)。当前桌面构建配置面向 Apple Silicon / macOS 26；Intel 和旧系统兼容性尚未验证。Mac 安装包尚未发布。
+在 [Releases](https://github.com/herbertyeung/SingLilt/releases/latest) 下载适用于 Apple Silicon 的 macOS 26 Beta ZIP。解压后将 SingLilt.app 拖到「应用程序」。应用使用临时签名，尚未通过 Apple 公证，详见 [macOS 说明](docs/MACOS.md)。
 
 ### 从源码构建
 
@@ -128,7 +128,7 @@ Linux 开发、后端差异与安装说明见 [Linux 构建说明](docs/LINUX.md
 
 [架构](docs/ARCHITECTURE.md) · [贡献指南](CONTRIBUTING.md) · [工程格式](docs/PROJECT_FORMAT.md) · [发布流程](docs/RELEASING.md) · [版本记录](CHANGELOG.md)
 
-PR 会分别运行 Windows 和 Ubuntu 测试。带版本号的 tag 会生成 Windows 安装程序与便携 ZIP、Ubuntu tar 包及 SHA256 文件，并创建草稿 Release；维护者检查后再发布。
+PR 会运行 Windows、Ubuntu 和 macOS 测试。推送版本标签后，发布流程会生成 Windows 安装程序和便携 ZIP、Ubuntu tar 包、macOS Beta ZIP 及 SHA256 校验文件，供维护者检查后发布。
 
 ### 许可
 

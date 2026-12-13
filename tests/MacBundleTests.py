@@ -9,6 +9,7 @@ import sys
 bundle=Path(sys.argv[1]).resolve()
 with (bundle/'Contents/Info.plist').open('rb') as stream: info=plistlib.load(stream)
 assert info['CFBundleExecutable']=='SingLilt'
+assert info['CFBundleShortVersionString'] == info['CFBundleVersion']
 assert info['NSMicrophoneUsageDescription']
 assert (bundle/'Contents/Resources'/info['CFBundleIconFile']).is_file()
 assert 'jpp' in info['CFBundleDocumentTypes'][0]['CFBundleTypeExtensions']
@@ -67,4 +68,6 @@ environment['PATH']='/usr/bin:/bin:/usr/sbin:/sbin'
 for args in (['--version','--language','en_US'],['--catalog-check','--language','en_US']):
     result=subprocess.run([str(binary),*args],env=environment,cwd='/tmp',capture_output=True,text=True,timeout=30)
     assert result.returncode==0,(args,result.stderr)
+    if args[0] == '--version':
+        assert result.stdout.strip() == 'SingLilt ' + info['CFBundleShortVersionString'], result.stdout
 print('PASS bundle metadata, resources, dependency closure, signatures and isolated startup')

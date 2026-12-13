@@ -1,6 +1,10 @@
-# macOS development and local distribution
+# macOS 26 Beta for Apple Silicon
 
-SingLilt shares its C++20 domain, practice, persistence and Qt Widgets code with Windows and Linux. This branch adds shared asynchronous Qt Multimedia playback plus native decoding/capture, Apple Vision OCR, native OMR and a macOS application bundle. Linux support and its ALSA/Tesseract backends are preserved.
+SingLilt shares its C++20 domain, practice, persistence and Qt Widgets code with Windows and Linux. The macOS app uses shared asynchronous Qt Multimedia playback plus native decoding/capture, Apple Vision OCR, native OMR and a macOS application bundle. Linux support and its ALSA/Tesseract backends are preserved.
+
+## Download
+
+Download the archive ending in `macos-26-arm64-beta.zip` and its SHA256 file from [GitHub Releases](https://github.com/herbertyeung/SingLilt/releases/latest). In the download directory, run `shasum -a 256 -c SingLilt-0.28.0-macos-26-arm64-beta.zip.sha256`. After verification, extract the ZIP and move SingLilt.app to Applications. This Beta uses ad hoc signing and has no Apple notarization.
 
 ## Build
 
@@ -20,8 +24,7 @@ Piano and General MIDI banks and the native OMR model are downloaded with fixed 
 ## Deploy and package locally
 
 ```sh
-./scripts/deploy-macos.sh
-# Optional ZIP, when a local release artifact is wanted:
+# Build a signed Beta ZIP from a fresh Release build.
 ./scripts/package-macos.sh
 ```
 

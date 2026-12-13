@@ -66,7 +66,7 @@ between incompatible hosts/generators. Debug and Release use the same multi-conf
 
 ## Prebuilt archive (Ubuntu 24.04 x64)
 
-The GitHub Release archive `SingLilt-0.27.0-ubuntu-24.04-x64.tar.gz` contains the app and its Qt runtime. It uses Ubuntu's ALSA, FluidSynth, Tesseract and other system libraries. Install the runtime packages, then extract the archive without rearranging its `bin`, `lib` and `share` directories:
+The GitHub Release archive `SingLilt-0.28.0-ubuntu-24.04-x64.tar.gz` contains the app and its Qt runtime. It uses Ubuntu's ALSA, FluidSynth, Tesseract and other system libraries. Install the runtime packages, then extract the archive without rearranging its `bin`, `lib` and `share` directories:
 
 ```bash
 sudo apt-get update
@@ -76,8 +76,8 @@ sudo apt-get install -y libasound2t64 libfluidsynth3 libtesseract5 \
   libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 libxcb-render-util0 \
   libxcb-randr0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
 mkdir -p "$HOME/Applications"
-tar -xzf SingLilt-0.27.0-ubuntu-24.04-x64.tar.gz -C "$HOME/Applications"
-"$HOME/Applications/singlilt-0.27.0-Linux/bin/singlilt"
+tar -xzf SingLilt-0.28.0-ubuntu-24.04-x64.tar.gz -C "$HOME/Applications"
+"$HOME/Applications/singlilt-0.28.0-Linux/bin/singlilt"
 ```
 
 The desktop package is tested with X11/XWayland; it is a tar archive, not a `.deb` or AppImage. Other distributions need their own compatible system libraries or a source build.

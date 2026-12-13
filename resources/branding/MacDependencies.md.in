@@ -1,6 +1,6 @@
 # Native macOS dependencies
 
-This build uses dynamically linked Qt @Qt6_VERSION@, FluidSynth @FLUIDSYNTH_VERSION@ and their runtime dependencies. Qt Core, GUI, Widgets, Network, Concurrent and Multimedia are used. Their library versions must match the deployed plugin versions.
+This build uses dynamically linked Qt @Qt6_VERSION@, FluidSynth @FLUIDSYNTH_VERSION@ and their runtime dependencies. Qt Core, GUI, Widgets, Network, Concurrent, Print Support, SVG and Multimedia are used. Their library versions must match the deployed plugin versions.
 
 Qt is Copyright The Qt Company Ltd. and contributors. LGPLv3 and GPLv3 texts are under `licenses/`. Corresponding Qt source modules, including their bundled third-party notices, are available at https://download.qt.io/archive/qt/@Qt6_VERSION_MAJOR@.@Qt6_VERSION_MINOR@/@Qt6_VERSION@/submodules/ . Native Qt build provenance and component information are recorded in the included SBOM files. Homebrew formula/build scripts are at https://github.com/Homebrew/homebrew-core . See https://doc.qt.io/qt-@Qt6_VERSION_MAJOR@.@Qt6_VERSION_MINOR@/licenses-used-in-qt.html for bundled-component notices.
 

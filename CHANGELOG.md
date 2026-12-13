@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.0
+
+- Create numbered scores, edit individual notes, arrange multiple voices and recover unsaved drafts.
+- Record both hands with a live notation preview. Use the number pad and navigation keys for the melody and the main keyboard for the left hand.
+- Export numbered scores to PDF or PNG and print scores with repeat and ending marks.
+- Improve sampled playback volume and keep count-in and metronome accents in sequence after delayed UI updates.
+- Add a macOS 26 Beta ZIP for Apple Silicon alongside Windows x64 and Ubuntu 24.04 x64.
+
 ## 0.27.0
 
 - Add the Ubuntu 24.04 x64 desktop build and a relocatable Linux archive.
