@@ -24,6 +24,8 @@ class PianoSession final
 
     bool open();
     bool openSilentForCheck();
+    // Use explicit timestamps for silent input fixtures that assert exact grid positions.
+    bool setSilentFrameForCheck(std::uint64_t frame);
     void close();
     bool audioInterrupted() const;
     QString errorString() const;

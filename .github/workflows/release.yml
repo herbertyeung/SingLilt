@@ -186,7 +186,7 @@ jobs:
         run: |
           ctest --preset macos-release --output-on-failure
           ctest --preset macos-release --output-on-failure --repeat until-fail:3 \
-            -R '^SingLilt(OriginalImageWorkflow|NumberedRhythm)$'
+            -R '^SingLilt(OriginalImageWorkflow|NumberedRhythm|NumberedReview)$'
       - name: Verify checksum and launch the extracted Beta
         shell: bash
         run: |

@@ -1388,13 +1388,29 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         throw std::runtime_error(panel->session_.errorString().toStdString());
                     panel->metronome_->setChecked(true);
                     grid->setCurrentIndex(grid->findData(240));
-                    click("pianoLiveRecord");
-                    const auto wait = [](int ms)
+                    std::uint64_t frame = 0;
+                    const auto syncInput = [&]
                     {
+                        if (panel->silentForCheck_ && !panel->session_.setSilentFrameForCheck(frame))
+                            throw std::runtime_error("Silent input clock is unavailable");
+                    };
+                    const auto startTake = [&]
+                    {
+                        click("pianoLiveRecord");
+                        frame = 0;
+                        syncInput();
+                    };
+                    const auto wait = [&](int ms)
+                    {
+                        // Keep real timer and metronome callbacks running. A slow repaint must not
+                        // change the scripted 48 kHz key timestamps used for quantization checks.
                         QEventLoop loop;
                         QTimer::singleShot(ms, Qt::PreciseTimer, &loop, &QEventLoop::quit);
                         loop.exec();
+                        frame += std::uint64_t(ms) * 48;
+                        syncInput();
                     };
+                    startTake();
                     numpad(keys, QEvent::KeyPress, 1);
                     wait(250);
                     numpad(keys, QEvent::KeyRelease, 1);
@@ -1433,7 +1449,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     check("Undoing the first take restores the empty score",
                           window.project_.score.notes.empty() && !window.hasUnsavedChanges() &&
                               window.numberedInputTick_ == 0);
-                    click("pianoLiveRecord");
+                    startTake();
                     physical(QEvent::KeyPress, Qt::Key_1, 0x02);
                     wait(250);
                     physical(QEvent::KeyRelease, Qt::Key_1, 0x02);

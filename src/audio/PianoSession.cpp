@@ -254,6 +254,7 @@ struct PianoSession::Impl
     std::uint64_t nextId = 0;
     std::unordered_map<std::uint64_t, HeldKey> keys;
     std::optional<Clock::time_point> recordingStart;
+    std::optional<std::uint64_t> silentFrame;
     std::vector<PianoRecordedNote> notes;
 
     std::uint64_t frame() const
@@ -261,6 +262,8 @@ struct PianoSession::Impl
         using Frames = std::chrono::duration<std::uint64_t, std::ratio<1, 48000>>;
         if (!recordingStart)
             return 0;
+        if (silent && silentFrame)
+            return *silentFrame;
         return std::chrono::duration_cast<Frames>(Clock::now() - *recordingStart).count();
     }
 
@@ -468,6 +471,15 @@ bool PianoSession::openSilentForCheck()
 {
     close();
     impl_->silent = true;
+    return true;
+}
+
+bool PianoSession::setSilentFrameForCheck(std::uint64_t frame)
+{
+    if (!impl_->silent || !impl_->recordingStart || (impl_->silentFrame && frame < *impl_->silentFrame) ||
+        (!impl_->silentFrame && !impl_->notes.empty()))
+        return false;
+    impl_->silentFrame = frame;
     return true;
 }
 
@@ -679,6 +691,7 @@ bool PianoSession::beginTake()
 #endif
     impl_->notes.clear();
     impl_->error.clear();
+    impl_->silentFrame.reset();
     impl_->recordingStart = Impl::Clock::now();
     return true;
 }
