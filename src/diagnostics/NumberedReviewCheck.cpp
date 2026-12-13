@@ -71,6 +71,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
             };
             auto attempt = [&](const char *name, const auto &operation)
             {
+                QTextStream(stderr) << "Checking " << name << Qt::endl;
                 try
                 {
                     operation();

@@ -7,6 +7,7 @@
 #include "PlatformOcr.h"
 #include "domain/NumberedPerformance.h"
 #include "i18n/LanguageManager.h"
+#include "ui/PlatformFonts.h"
 
 #include <QFileInfo>
 #include <QFont>
@@ -290,7 +291,7 @@ Glyph classify(const Raster &raster, const QRect &box, const std::vector<Templat
 std::vector<Template> accidentalTemplates(int threshold)
 {
     std::vector<Template> result;
-    QFont font("Microsoft YaHei UI");
+    QFont font(notationTextFontFamily());
     font.setPixelSize(17);
     // Fractional glyph origins can shift a one-pixel stem between adjacent columns.
     for (const int alter : {-1, 0, 1})

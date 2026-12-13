@@ -746,7 +746,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     options.speed = 1.25;
                     options.transpose = 2;
                     auto settings = window.settings_;
-                    settings.audioBackend = 1;
+                    settings.audioBackend = window.player().audioBackend() == AudioBackend::WindowsMidi ? 1 : 0;
                     check("Settings accept the local key and a legal transpose",
                           window.applyOptions(settings, options) && window.player_.speed() == 1.25 &&
                               window.player_.transpose() == 2);

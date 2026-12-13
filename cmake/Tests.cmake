@@ -229,7 +229,10 @@ add_test(NAME SingLiltNumberedRhythm COMMAND SingLilt --numbered-rhythm-check --
     --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-rhythm/$<CONFIG>/report.json")
 set_tests_properties(SingLiltNumberedRhythm PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE)
 
-if(WIN32)
+if(APPLE)
+    set_tests_properties(SingLiltStaffSmartNote SingLiltNumberedReview PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+elseif(WIN32)
     set_property(TEST SingLiltNumberedRecognition SingLiltStaffRecognition SingLiltNumberedEditor
         SingLiltNumberedReview SingLiltNumberedRhythm PROPERTY ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")

@@ -648,6 +648,13 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                 const auto visible = [&](QWidget *widget)
                 { return widget->isVisible() && window.rect().contains(bounds(widget)); };
                 const auto viewportBounds = bounds(view->viewport());
+                metrics.insert("correctionLayout", QJsonObject{{"width", window.width()},
+                                                               {"height", window.height()},
+                                                               {"viewportHeight", viewportBounds.height()},
+                                                               {"titleVisible", visible(title)},
+                                                               {"identityVisible", visible(identity)},
+                                                               {"playTop", bounds(play).top()},
+                                                               {"viewportBottom", viewportBounds.bottom()}});
                 check("A 1320-by-960 correction window leaves at least 600 pixels for the score and keeps "
                       "header and transport visible",
                       window.size() == QSize(1320, 960) && viewportBounds.height() >= 600 && visible(title) &&
