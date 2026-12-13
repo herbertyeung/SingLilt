@@ -4,7 +4,7 @@ SingLilt shares its C++20 domain, practice, persistence and Qt Widgets code with
 
 ## Download
 
-Download the archive ending in `macos-26-arm64-beta.zip` and its SHA256 file from [GitHub Releases](https://github.com/herbertyeung/SingLilt/releases/latest). In the download directory, run `shasum -a 256 -c SingLilt-0.28.0-macos-26-arm64-beta.zip.sha256`. After verification, extract the ZIP and move SingLilt.app to Applications. This Beta uses ad hoc signing and has no Apple notarization.
+Download the archive ending in `macos-26-arm64-beta.zip` and its SHA256 file from [GitHub Releases](https://github.com/herbertyeung/SingLilt/releases/latest). In the download directory, run `shasum -a 256 -c` followed by the downloaded `.sha256` filename. After verification, extract the ZIP and move SingLilt.app to Applications. This Beta uses ad hoc signing and has no Apple notarization.
 
 ## Build
 

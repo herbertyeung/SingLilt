@@ -62,7 +62,7 @@ For Ubuntu source builds and distribution packages, see [Linux development](docs
 
 [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Project format](docs/PROJECT_FORMAT.md) · [Release process](docs/RELEASING.md) · [Changelog](CHANGELOG.md)
 
-CI tests Windows, Ubuntu and macOS. A version tag builds the Windows installer and portable ZIP, Ubuntu tar archive and macOS Beta ZIP with SHA256 files, then creates a draft release for review.
+At midnight Toronto time, new merges into main trigger a [daily release](docs/RELEASING.md#daily-releases). Windows, Ubuntu and macOS packages must pass verification before publication. Only macOS is Beta. Manually pushed tags still create drafts.
 
 ### License
 
@@ -128,7 +128,7 @@ Linux 开发、后端差异与安装说明见 [Linux 构建说明](docs/LINUX.md
 
 [架构](docs/ARCHITECTURE.md) · [贡献指南](CONTRIBUTING.md) · [工程格式](docs/PROJECT_FORMAT.md) · [发布流程](docs/RELEASING.md) · [版本记录](CHANGELOG.md)
 
-PR 会运行 Windows、Ubuntu 和 macOS 测试。推送版本标签后，发布流程会生成 Windows 安装程序和便携 ZIP、Ubuntu tar 包、macOS Beta ZIP 及 SHA256 校验文件，供维护者检查后发布。
+每天多伦多时间零点，[发布流程](docs/RELEASING.md#daily-releases)检查 main 是否有新合并。有新合并时，三个平台的安装包验证通过后自动发布正式版，仅 macOS 标为 Beta。手动推送版本标签仍会生成草稿。
 
 ### 许可
 

@@ -1,4 +1,4 @@
-# Verified Windows, Ubuntu and macOS Beta packages and draft GitHub releases.
+# Verified Windows, Ubuntu and macOS Beta packages for scheduled and manual releases.
 # Copyright (c) 2026 Herbert Yeung
 # Author: Herbert Yeung
 # SPDX-License-Identifier: MIT
@@ -7,14 +7,49 @@ name: Release
 on:
   push:
     tags: ['v*.*.*']
+  schedule:
+    - cron: '0 0 * * *'
+      timezone: America/Toronto
   workflow_dispatch:
+    inputs:
+      check_daily:
+        description: Check for new merges on main without building or publishing
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test release decisions
+        run: python3 -B tests/DailyReleaseTests.py
+      - name: Select version and check for new merges
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_DAILY: ${{ inputs.check_daily }}
+        run: python3 scripts/daily_release.py plan
   package:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      SINGLILT_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 50
     steps:
@@ -24,16 +59,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Check tag version
-        shell: pwsh
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(SingLilt VERSION (\d+\.\d+\.\d+)').Groups[1].Value
-          if (-not $version) { throw 'CMake version is missing.' }
-          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -cne "v$version") { throw 'Tag and CMake version disagree.' }
-          "SINGLILT_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Set the verified build version
+        run: python scripts/daily_release.py stamp
       - name: Prepare dependencies
         shell: pwsh
         run: |
@@ -65,6 +92,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   ubuntu-package:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      SINGLILT_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -74,19 +105,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Check tag version
-        shell: bash
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          version=$(sed -nE 's/^project\(SingLilt VERSION ([0-9]+\.[0-9]+\.[0-9]+) LANGUAGES CXX\)$/\1/p' CMakeLists.txt)
-          test -n "$version"
-          if [[ "$REF_TYPE" == tag && "$REF_NAME" != "v$version" ]]; then
-            printf 'Tag and CMake version disagree.\n' >&2
-            exit 1
-          fi
-          echo "SINGLILT_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Set the verified build version
+        run: python scripts/daily_release.py stamp
       - name: Install distribution libraries
         run: |
           sudo apt-get update
@@ -161,6 +181,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   macos-beta:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      SINGLILT_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: macos-26
     timeout-minutes: 50
     steps:
@@ -170,15 +194,11 @@ jobs:
       - name: Build and package the Apple Silicon Beta
         shell: bash
         run: |
+          python3 scripts/daily_release.py stamp
           ./scripts/setup-macos.sh
           cmake --preset macos -DPython3_EXECUTABLE="$(brew --prefix python@3.12)/bin/python3.12"
           version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt)
-          test -n "$version"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo 'Tag and CMake version disagree.' >&2
-            exit 1
-          fi
-          echo "SINGLILT_VERSION=$version" >> "$GITHUB_ENV"
+          test "$version" = "$SINGLILT_VERSION"
           cmake --build --preset macos-release --parallel 3
           ./scripts/package-macos.sh
       - name: Run desktop tests and repeat timing regressions
@@ -213,13 +233,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package, ubuntu-package, macos-beta]
+    if: >-
+      needs.plan.outputs.build == 'true' &&
+      (github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [plan, package, ubuntu-package, macos-beta]
+    env:
+      SINGLILT_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'schedule'
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-release
@@ -236,14 +264,23 @@ jobs:
         shell: bash
         working-directory: dist
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="$SINGLILT_VERSION"
           for suffix in win-x64-core-setup.exe win-x64-core.zip ubuntu-24.04-x64.tar.gz macos-26-arm64-beta.zip third-party-sources.zip; do
             file="SingLilt-$version-$suffix"
             test -s "$file"
-            sha256sum -c "$file.sha256"
+            digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+            test "$(tr -d '\r' < "$file.sha256")" = "$digest  $file"
+            echo "$file verified"
           done
           test "$(find . -type f | wc -l)" -eq 10
+      - name: Publish the verified daily release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ needs.plan.outputs.previous }}
+        run: python3 scripts/daily_release.py publish
       - name: Create draft release
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
