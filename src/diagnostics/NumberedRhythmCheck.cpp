@@ -125,6 +125,9 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                 [&](int remaining, bool strong)
                                 {
                                     pulses.emplace_back(remaining, strong);
+                                    // A delayed first recording repaint must not skip the next weak beat.
+                                    if (pulses.size() == 3)
+                                        QThread::msleep(350);
                                     if (pulses.size() == 5)
                                         countIn.quit();
                                 });

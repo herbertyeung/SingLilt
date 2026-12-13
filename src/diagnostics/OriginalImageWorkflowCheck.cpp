@@ -457,7 +457,12 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                                      visibleRectangles(*view, QColor("#12A78C")) == 2 &&
                                      scenePixels(*view, originals[1]);
                           }));
+                // The page turn can queue a fit-width resize. Test a user-selected zoom across
+                // the pause itself, independently of the runner's screen and scrollbar geometry.
+                view->setZoom(1.125);
+                const auto pausedTransform = view->transform();
                 play->click();
+                const auto pausedTick = window.player().positionTicks();
                 check("Pause clears green while retaining a real selected blue source anchor",
                       waitUntil(
                           [&]
@@ -466,8 +471,6 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                                      visibleRectangles(*view, QColor("#12A78C")) == 0 &&
                                      visibleRectangles(*view, QColor("#2463EB")) == 1;
                           }));
-                const auto pausedTick = window.player().positionTicks();
-                const auto pausedTransform = view->transform();
                 QElapsedTimer pausedElapsed;
                 pausedElapsed.start();
                 check("Paused frame keeps position, zoom, page and original image",
@@ -476,9 +479,11 @@ void runOriginalImageWorkflowCheck(MainWindow &window, const QCommandLineParser 
                           {
                               return pausedElapsed.elapsed() >= 80 &&
                                      window.player().positionTicks() == pausedTick &&
+                                     !view->isFittingWidth() && view->zoom() == 1.125 &&
                                      view->transform() == pausedTransform && window.staffPageIndex() == 1 &&
                                      originalPixels(window.project(), originals);
                           }));
+                view->fitWidth();
                 window.setStaffPage(0);
                 check("Manual page selection displays the same original instead of a rendered substitute",
                       scenePixels(*view, originals[0]) && originalPixels(window.project(), originals));

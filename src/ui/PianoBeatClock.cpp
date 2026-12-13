@@ -23,22 +23,23 @@ void PianoBeatClock::start(const Score &score, bool countIn, bool metronome, std
         timer_.setTimerType(Qt::PreciseTimer);
         timer_.setSingleShot(true);
         QObject::connect(&timer_, &QTimer::timeout, &timer_,
-                         [this, beats, period, metronome, pulse, origin = 0.0]() mutable
+                         [this, beats, period, metronome, pulse, beatInBar = 0, deadline = period]() mutable
                          {
-                             const auto now = elapsed_.elapsed();
-                             auto index = std::max<qint64>(1, std::llround((now - origin) / period));
+                             // A delayed repaint must not turn a weak beat into a second downbeat.
+                             beatInBar = (beatInBar + 1) % beats;
                              if (remaining_)
-                             {
-                                 // A delayed count-in must still play every cue before capture starts.
                                  --remaining_;
-                                 index = beats - remaining_;
-                                 if (now - origin > (index + 0.5) * period)
-                                     origin = now - index * period;
-                             }
-                             // Keep the metronome on the same timebase after capture starts.
                              if (remaining_ || metronome)
-                                 timer_.start(std::max(1, int(std::lround(origin + (index + 1) * period - now))));
-                             pulse(remaining_, index % beats == 0);
+                             {
+                                 // Keep absolute deadlines for ordinary jitter. After a long stall,
+                                 // resume at tempo without a burst of overdue clicks.
+                                 const auto now = elapsed_.elapsed();
+                                 deadline += period;
+                                 if (deadline - now < period / 2)
+                                     deadline = now + period;
+                                 timer_.start(std::max(1, int(std::lround(deadline - now))));
+                             }
+                             pulse(remaining_, beatInBar == 0);
                          });
         timer_.start(std::max(1, int(std::lround(period))));
     }
