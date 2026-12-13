@@ -1533,6 +1533,18 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         check("Export and print leave the editable project unchanged",
                               projectToJson(window.project_) == before && window.project_.image == beforeImage &&
                                   !window.hasUnsavedChanges());
+                        Project repeated;
+                        repeated.notationStyle = NotationStyle::Numbered;
+                        repeated.score.notes.resize(8);
+                        const auto plain = renderScoreOutput(repeated).image;
+                        repeated.score.repeats = {{1, 5, 2, 3}};
+                        const auto marked = renderScoreOutput(repeated).image;
+                        repeated.score.repeats.front().count = 3;
+                        const auto threePasses = renderScoreOutput(repeated).image;
+                        repeated.score.repeats.front().firstEndingNote = -1;
+                        check("Score output preserves repeat positions, counts and alternate endings",
+                              plain != marked && marked != threePasses &&
+                                  threePasses != renderScoreOutput(repeated).image);
                         auto polyphonic = fixture();
                         const auto voices = renderScoreOutput(polyphonic);
                         check("Authored multivoice score can be exported", !voices.image.isNull());

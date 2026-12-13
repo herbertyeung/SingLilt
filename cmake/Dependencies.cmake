@@ -24,9 +24,12 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets PrintSupport Network Concurrent
 if(APPLE)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Multimedia CorePrivate)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth)
-    add_library(FluidSynthRuntime INTERFACE)
-    target_link_libraries(FluidSynthRuntime INTERFACE PkgConfig::FLUIDSYNTH)
+    pkg_check_modules(FLUIDSYNTH REQUIRED fluidsynth)
+    find_library(SINGLILT_FLUIDSYNTH_DYLIB NAMES fluidsynth HINTS ${FLUIDSYNTH_LIBRARY_DIRS} REQUIRED)
+    add_library(FluidSynthRuntime SHARED IMPORTED)
+    set_target_properties(FluidSynthRuntime PROPERTIES
+        IMPORTED_LOCATION "${SINGLILT_FLUIDSYNTH_DYLIB}"
+        INTERFACE_INCLUDE_DIRECTORIES "${FLUIDSYNTH_INCLUDE_DIRS}")
     set(SALAMANDER_SF2 "${CMAKE_BINARY_DIR}/_deps/SoundFonts/Salamander.sf2" CACHE FILEPATH "Salamander SF2")
     set(GENERALUSER_SF2 "${CMAKE_BINARY_DIR}/_deps/SoundFonts/GeneralUser-GS.sf2" CACHE FILEPATH "General MIDI SF2")
 else()

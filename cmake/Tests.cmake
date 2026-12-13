@@ -75,8 +75,7 @@ add_test(NAME SingLiltMusicXml COMMAND SingLilt --musicxml-check --audio-backend
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/musicxml/report.json")
 add_test(NAME SingLiltStaffRecognition COMMAND SingLilt --staff-recognition-check --audio-backend ${diagnostic_backend}
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/recognition/report.json")
-set_tests_properties(SingLiltStaffRecognition PROPERTIES LABELS "ci" RUN_SERIAL TRUE
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+set_tests_properties(SingLiltStaffRecognition PROPERTIES LABELS "ci" RUN_SERIAL TRUE)
 add_test(NAME SingLiltStaffPlayback COMMAND SingLilt --staff-playback-check --audio-backend ${diagnostic_backend}
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/playback/report.json")
 add_test(NAME SingLiltStaffWorkflow COMMAND SingLilt --staff-workflow-check --audio-backend ${diagnostic_backend}
@@ -165,6 +164,8 @@ add_executable(SingLiltRuntimePathsTests tests/RuntimePathsTests.cpp src/platfor
 target_include_directories(SingLiltRuntimePathsTests PRIVATE src)
 target_link_libraries(SingLiltRuntimePathsTests PRIVATE Qt6::Core)
 add_test(NAME SingLiltRuntimePaths COMMAND SingLiltRuntimePathsTests)
+set_tests_properties(SingLiltRuntimePaths PROPERTIES LABELS "native;ci" TIMEOUT 15
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 if(APPLE)
  add_executable(SingLiltMacAudioTests tests/MacAudioTests.cpp src/audio/QtAudioDecode.cpp src/audio/QtOriginalAudioPlayer.cpp src/i18n/LanguageManager.cpp src/platform/RuntimePaths.cpp)
@@ -179,7 +180,7 @@ if(APPLE)
  target_include_directories(SingLiltMacOcrTests PRIVATE src)
  target_link_libraries(SingLiltMacOcrTests PRIVATE Qt6::Widgets "-framework Vision" "-framework Foundation" "-framework CoreGraphics")
  add_test(NAME SingLiltMacOcr COMMAND SingLiltMacOcrTests)
- set_tests_properties(SingLiltMacOcr SingLiltMacAudio SingLiltRuntimePaths PROPERTIES LABELS "native" TIMEOUT 45)
+ set_tests_properties(SingLiltMacOcr SingLiltMacAudio PROPERTIES LABELS "native" TIMEOUT 45)
 endif()
 
 if(APPLE)
@@ -220,18 +221,16 @@ if(APPLE)
 endif()
 add_test(NAME SingLiltNumberedEditor COMMAND SingLilt --numbered-editor-check --audio-backend ${diagnostic_backend}
     --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-editor/$<CONFIG>/report.json")
-set_tests_properties(SingLiltNumberedEditor PROPERTIES LABELS "ci" TIMEOUT 60 RUN_SERIAL TRUE
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+set_tests_properties(SingLiltNumberedEditor PROPERTIES LABELS "ci" TIMEOUT 60 RUN_SERIAL TRUE)
 add_test(NAME SingLiltNumberedReview COMMAND SingLilt --numbered-review-check --audio-backend ${diagnostic_backend}
     --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-review/$<CONFIG>/report.json")
-set_tests_properties(SingLiltNumberedReview PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+set_tests_properties(SingLiltNumberedReview PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE)
 add_test(NAME SingLiltNumberedRhythm COMMAND SingLilt --numbered-rhythm-check --audio-backend ${diagnostic_backend}
     --diagnostic-no-audio --language zh_CN --report "${CMAKE_BINARY_DIR}/numbered-rhythm/$<CONFIG>/report.json")
-set_tests_properties(SingLiltNumberedRhythm PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+set_tests_properties(SingLiltNumberedRhythm PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE)
 
 if(WIN32)
     set_property(TEST SingLiltNumberedRecognition SingLiltStaffRecognition SingLiltNumberedEditor
-        SingLiltNumberedReview SingLiltNumberedRhythm APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
+        SingLiltNumberedReview SingLiltNumberedRhythm PROPERTY ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
 endif()

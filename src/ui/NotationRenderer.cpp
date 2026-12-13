@@ -90,6 +90,7 @@ struct Segment
     double leftExtent = 0, rightExtent = 0;
     int degree = 0, octave = 0, accidental = 0;
     bool openingParenthesis = false, closingParenthesis = false;
+    QString repeatLabel;
 };
 
 struct Bar
@@ -183,6 +184,30 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             belowDots = std::max(belowDots, -note.octave);
         }
     }
+    // Imported repeats are indexed by note and can start or end inside a bar.
+    struct RepeatMark
+    {
+        QString start, end;
+    };
+    std::vector<RepeatMark> repeatMarks;
+    if (!score.repeats.empty())
+    {
+        repeatMarks.resize(score.notes.size());
+        for (const auto &repeat : score.repeats)
+        {
+            if (repeat.firstNote >= repeat.endNote || repeat.endNote > repeatMarks.size())
+                fail("messages.audio_import.notation_invalid_score");
+            repeatMarks[repeat.firstNote].start += "|: ";
+            repeatMarks[repeat.endNote - 1].end = QString(":| x%1").arg(repeat.count);
+            if (repeat.firstEndingNote >= 0)
+            {
+                repeatMarks.at(std::size_t(repeat.firstEndingNote)).start += "1. ";
+                if (repeat.endNote < repeatMarks.size())
+                    repeatMarks[repeat.endNote].start += "2. ";
+            }
+        }
+    }
+    const int repeatHeight = repeatMarks.empty() ? 0 : 26;
     const auto barCount = measures ? std::int64_t(measures->size()) : numberedBarCount(score);
     const auto measureAt = [&](std::int64_t tick)
     {
@@ -205,7 +230,8 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         HeaderHeight + ((!score.subtitle.empty() || !score.lyricist.empty() || !score.composer.empty()) ? 64 : 0);
     const bool marks = std::any_of(score.notes.begin(), score.notes.end(), [](const Note &note)
                                    { return note.dynamicLevel || note.accent || note.staccato; });
-    double rowHeight = 126 + 7 * (aboveDots + belowDots) + 26 * lyricRows + (marks ? 52 : 0) + (measures ? 28 : 0);
+    double rowHeight =
+        126 + 7 * (aboveDots + belowDots) + 26 * lyricRows + (marks ? 52 : 0) + repeatHeight + (measures ? 28 : 0);
     if (!compact && HeaderHeight + std::ceil(barCount / 4.0) * rowHeight + Margin > MaximumHeight)
         fail("messages.audio_import.notation_too_large");
 
@@ -304,6 +330,15 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
                 small.horizontalAdvance(accidentalText(segment.degree == 0 ? 0 : segment.accidental)) +
                 rhythmWidth;
             segment.cellWidth = std::max({48.0, pitchWidth + 22, lyricWidth + 14});
+            if (!repeatMarks.empty())
+            {
+                if (!continuation)
+                    segment.repeatLabel = repeatMarks[i].start;
+                if (duration == remaining)
+                    segment.repeatLabel += repeatMarks[i].end;
+                segment.cellWidth =
+                    std::max(segment.cellWidth, small.horizontalAdvance(segment.repeatLabel) + rhythmWidth + 12);
+            }
             if (!segment.rhythm.exact)
                 segment.cellWidth = std::max(segment.cellWidth, 88.0);
             const double digitWidth = numbers.horizontalAdvance(QString::number(segment.degree));
@@ -332,7 +367,8 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
 
     rowHeight += maximumUnderlines * 5 + 7 * (aboveDots + belowDots - initialDots);
     const double topPadding = compact && !marks && !needsTieSpace ? 12 : 34;
-    const double numberTopOffset = topPadding + aboveDots * 7 + (marks ? 30 : 0) + (measures ? 28 : 0);
+    const double numberTopOffset =
+        topPadding + aboveDots * 7 + (marks ? 30 : 0) + repeatHeight + (measures ? 28 : 0);
     const double lyricTopOffset =
         numberTopOffset + numbers.height() + maximumUnderlines * 5 + belowDots * 7 + 27 + (marks ? 22 : 0);
     if (compact)
@@ -549,6 +585,13 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         const double digitWidth = numbers.horizontalAdvance(QString::number(segment.degree));
         const double baseline = segment.numberTop + numbers.ascent();
         painter.setPen(Ink);
+        if (!segment.repeatLabel.isEmpty())
+        {
+            painter.setFont(smallFont);
+            painter.drawText(QPointF(segment.centerX - small.horizontalAdvance(segment.repeatLabel) / 2,
+                                     headerHeight + segment.row * rowHeight + 19),
+                             segment.repeatLabel);
+        }
         painter.setFont(numberFont);
         painter.drawText(QPointF(segment.centerX - digitWidth / 2, baseline), QString::number(segment.degree));
         painter.setFont(smallFont);
@@ -632,8 +675,9 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             if (note.keyOverride >= 0)
             {
                 painter.setFont(smallFont);
-                painter.drawText(QPointF(segment.centerX - 18, headerHeight + segment.row * rowHeight + 16),
-                                 QString("1=%1").arg(keyNames[static_cast<std::size_t>(note.keyOverride)]));
+                painter.drawText(
+                    QPointF(segment.centerX - 18, headerHeight + segment.row * rowHeight + repeatHeight + 16),
+                    QString("1=%1").arg(keyNames[static_cast<std::size_t>(note.keyOverride)]));
             }
             const auto verses = lyricVerses(note);
             painter.setFont(lyricFont);
@@ -653,10 +697,10 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         painter.setFont(smallFont);
         painter.setPen(Ink);
         for (std::size_t i = 0; i < bars.size(); ++i)
-            painter.drawText(
-                QRectF(bars[i].left + 4, headerHeight + bars[i].row * rowHeight, bars[i].width - 8, 24),
-                Qt::AlignLeft | Qt::AlignVCenter,
-                small.elidedText((*labels)[i], Qt::ElideRight, bars[i].width - 8));
+            painter.drawText(QRectF(bars[i].left + 4, headerHeight + bars[i].row * rowHeight + repeatHeight,
+                                    bars[i].width - 8, 24),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             small.elidedText((*labels)[i], Qt::ElideRight, bars[i].width - 8));
     }
     painter.setPen(QPen(Ink, 1.5));
     for (const auto &bar : bars)
@@ -677,14 +721,14 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
                           sourcePitches[previous.noteIndex] == sourcePitches[current.noteIndex];
         if (!continuation && !tied)
             continue;
-        const double firstY = headerHeight + previous.row * rowHeight + 26 + (measures ? 28 : 0);
+        const double firstY = headerHeight + previous.row * rowHeight + 26 + repeatHeight + (measures ? 28 : 0);
         if (previous.row == current.row)
             drawArc(painter, previous.centerX + 8, current.centerX - 8, firstY);
         else
         {
             drawArc(painter, previous.centerX + 8, ImageWidth - Margin, firstY);
             drawArc(painter, Margin, current.centerX - 8,
-                    headerHeight + current.row * rowHeight + 26 + (measures ? 28 : 0));
+                    headerHeight + current.row * rowHeight + 26 + repeatHeight + (measures ? 28 : 0));
         }
     }
     painter.end();
