@@ -54,13 +54,26 @@ struct NumberedScoreLayout
     std::vector<NumberedVoiceLabel> voiceLabels;
 };
 
+enum class NumberedVoiceStyle
+{
+    Standard,
+    ChordLead,
+    ChordPart
+};
+
+// A stacked voice still needs a valid source page before silent rows are omitted.
+int numberedScoreImageHeight(double systemsBottom);
+
 // Draws notation and replaces only source anchors, line and cumulative measure.
 // Throws std::runtime_error on invalid notation or an oversized single-image layout.
 QImage renderNumberedScore(Score &score, NumberedScoreLayout *layout = nullptr,
                            const std::vector<NumberedMeasureGrid> *sharedGrid = nullptr,
                            const std::vector<NumberedMeasureSpan> *measures = nullptr,
-                           const std::vector<QString> *labels = nullptr);
-NumberedScoreLayout layoutNumberedScore(Score &score, const std::vector<NumberedMeasureSpan> *measures = nullptr);
+                           const std::vector<QString> *labels = nullptr,
+                           NumberedVoiceStyle style = NumberedVoiceStyle::Standard);
+NumberedScoreLayout layoutNumberedScore(Score &score, const std::vector<NumberedMeasureSpan> *measures = nullptr,
+                                        NumberedVoiceStyle style = NumberedVoiceStyle::Standard);
+void validateNumberedCompositionLayout(const Score &metadata, const NumberedComposition &composition);
 QImage renderNumberedComposition(Score &score, NumberedComposition &composition, int activeVoice,
                                  NumberedScoreLayout &layout);
 

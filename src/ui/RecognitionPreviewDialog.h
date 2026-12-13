@@ -20,6 +20,7 @@ class QTabWidget;
 class QComboBox;
 class QDoubleSpinBox;
 class QCheckBox;
+class QToolButton;
 
 namespace singlilt
 {
@@ -67,9 +68,10 @@ class RecognitionPreviewDialog : public QDialog
     QLabel *source_ = nullptr;
     QLabel *title_ = nullptr;
     QLabel *summary_ = nullptr;
-    QLabel *warningsTitle_ = nullptr;
     QLabel *footer_ = nullptr;
     QPlainTextEdit *warnings_ = nullptr;
+    QTabWidget *details_ = nullptr;
+    QToolButton *detailsToggle_ = nullptr;
     QPushButton *fitWidth_ = nullptr;
     QPushButton *apply_ = nullptr;
     QPushButton *close_ = nullptr;

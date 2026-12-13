@@ -8,8 +8,10 @@
 #include "recognition/CloudRecognizer.h"
 #include "recognition/WindowsOcr.h"
 #include "storage/ProjectStore.h"
+#include "ui/NotationRenderer.h"
 #include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -21,7 +23,9 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <algorithm>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 
 // Supply deterministic digit OCR boxes; grouping still reads the actual raster.
@@ -30,6 +34,8 @@ namespace singlilt
 OcrText recognizeWindowsText(const QImage &image, const QString &)
 {
     OcrText result;
+    if (image.size() != QSize(700, 600))
+        return result;
     for (const int baseline : {130, 240, 400, 510})
         for (int i = 0; i < 8; ++i)
         {
@@ -57,6 +63,139 @@ void check(bool passed, const char *message)
 {
     if (!passed)
         throw std::runtime_error(message);
+}
+
+void checkPrintedAccidentals()
+{
+    using namespace singlilt;
+    for (const int accidental : {0, 1, -1})
+    {
+        Score score;
+        for (int i = 0; i < 16; ++i)
+        {
+            Note note;
+            note.id = i;
+            note.degree = i % 4 + 1;
+            note.accidental = i == 7 ? accidental : 0;
+            score.notes.push_back(note);
+        }
+        const auto rendered = renderNumberedScore(score);
+        // Leave enough page height for the OCR-free printed-digit detector.
+        QImage page(rendered.width(), 900, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        QPainter(&page).drawImage(0, 0, rendered);
+        const auto recognized = LocalRecognizer::recognize(page, "printed.png");
+        check(recognized.score.notes.size() == 16, "An accidental must not add or remove a digit");
+        std::cout << "Written alteration " << accidental << ", recognized MIDI "
+                  << midiPitch(recognized.score.notes[7], 0) << ", confidence "
+                  << recognized.score.notes[7].confidence << '\n';
+        for (std::size_t i = 0; i < score.notes.size(); ++i)
+        {
+            const auto &note = recognized.score.notes[i];
+            check(note.degree == score.notes[i].degree && note.durationTicks == TicksPerQuarter &&
+                      note.octave == 0,
+                  "Printed marks must preserve the surrounding digits, rhythm and octave");
+            if (i == 7 && accidental != 0)
+            {
+                if (note.accidental != accidental || note.confidence >= NumberedReviewThreshold)
+                {
+                    const auto &digit = note.source;
+                    std::cerr << "Printed mark and digit: " << digit.width << 'x' << digit.height << '\n';
+                    for (int y = int(digit.y) - 6; y < digit.y + digit.height; ++y)
+                    {
+                        for (int x = int(digit.x) - 24; x < digit.x + digit.width; ++x)
+                            std::cerr << "##+."[qGray(page.pixel(x, y)) / 64];
+                        std::cerr << '\n';
+                    }
+                }
+                check(midiPitch(note, 0) == 65 + accidental && note.confidence < NumberedReviewThreshold,
+                      "A printed sharp or flat must sound correctly and be flagged for review");
+                check(recognized.warnings.contains(trText("messages.recognition.accidentals")),
+                      "Explain the limits of local accidental recognition");
+            }
+            else
+                check(note.accidental == 0 && note.confidence >= NumberedReviewThreshold,
+                      "Plain printed notes must stay unaltered and out of the review queue");
+        }
+        if (accidental == 1)
+        {
+            // Simulate an antialiased sharp whose thin stems break at the page threshold.
+            const auto &box = score.notes[7].source;
+            const QRect area(int(box.x) - 20, int(box.y), 19, int(box.height));
+            QRect ink;
+            for (int y = area.top(); y <= area.bottom(); ++y)
+                for (int x = area.left(); x <= area.right(); ++x)
+                    if (qGray(page.pixel(x, y)) < 160)
+                        ink |= QRect(x, y, 1, 1);
+            check(ink.isValid(), "The printed fixture must contain a sharp");
+            for (int x = ink.left(); x <= ink.right(); ++x)
+                if (qGray(page.pixel(x, ink.center().y())) < 160)
+                    page.setPixel(x, ink.center().y(), qRgb(175, 175, 175));
+            const auto faint = LocalRecognizer::recognize(page, "faint-sharp.png");
+            check(faint.score.notes.size() == 16 && midiPitch(faint.score.notes[7], 0) == 66 &&
+                      faint.score.notes[7].confidence < NumberedReviewThreshold,
+                  "A sharp with faint stems must stay audible and flagged for review");
+        }
+    }
+}
+
+// Synthetic single-voice pages measure recognition independently of repeat expansion and OCR services.
+void checkPrintedPages()
+{
+    using namespace singlilt;
+    std::mt19937 random(20261212);
+    for (const std::string group : {"clean", "resized", "eighths"})
+    {
+        int expected = 0, detected = 0, matches = 0, unflaggedErrors = 0;
+        for (int page = 0; page < 10; ++page)
+        {
+            Score original;
+            for (int beat = 0; beat < 48; ++beat)
+            {
+                const int count = group == "eighths" && random() % 2 ? 2 : 1;
+                for (int i = 0; i < count; ++i)
+                {
+                    Note note;
+                    note.id = int(original.notes.size());
+                    note.degree = 1 + int(random() % 7);
+                    note.durationTicks = TicksPerQuarter / count;
+                    original.notes.push_back(note);
+                }
+            }
+            const auto rendered = renderNumberedScore(original);
+            QImage image(rendered.width(), std::max(rendered.height(), 900), QImage::Format_RGB32);
+            image.fill(Qt::white);
+            QPainter(&image).drawImage(0, 0, rendered);
+            if (group == "resized")
+                image = image.scaledToWidth(image.width() * 3 / 4, Qt::SmoothTransformation);
+            const auto result = LocalRecognizer::recognize(image, "synthetic.png");
+            const auto reference = buildTimeline(original);
+            const auto actual = buildTimeline(result.score);
+            check(reference.valid() && actual.valid() && !result.staffPerformance,
+                  "A printed single melody needs a playable single-voice timeline");
+            expected += int(reference.events.size());
+            detected += int(actual.events.size());
+            auto target = reference.events.begin();
+            for (const auto &event : actual.events)
+            {
+                while (target != reference.events.end() && target->startTick < event.startTick)
+                    ++target;
+                if (target != reference.events.end() && target->startTick == event.startTick &&
+                    target->durationTicks == event.durationTicks && target->midiPitch == event.midiPitch)
+                {
+                    ++matches;
+                    ++target;
+                }
+                else if (result.score.notes[event.sourceNoteIndex].confidence >= NumberedReviewThreshold)
+                    ++unflaggedErrors;
+            }
+        }
+        const double f1 = 2.0 * matches / (expected + detected);
+        std::cout << "Synthetic " << group << " pages=10 expected=" << expected << " detected=" << detected
+                  << " matched=" << matches << " unflagged=" << unflaggedErrors << " F1=" << f1 << '\n';
+        check(unflaggedErrors == 0, "Incorrect numbered events must be flagged for review");
+        check(f1 >= 0.95, "Synthetic numbered notation event F1 fell below 95 percent");
+    }
 }
 
 QImage scoreImage(bool brace, bool splitBrace = false)
@@ -92,6 +231,43 @@ QImage scoreImage(bool brace, bool splitBrace = false)
     if (brace)
         painter.drawText(110, 210, "5");
     return image;
+}
+
+void checkReadOnlyReview()
+{
+    using namespace singlilt;
+    Score guide;
+    Note upper;
+    upper.source = {100, 50, 12, 20};
+    Note lower = upper;
+    lower.id = 1;
+    lower.line = 1;
+    lower.source.y = 100;
+    lower.confidence = .68;
+    guide.notes = {upper, lower};
+    std::vector<int> readOnlyMeasures;
+    const auto performance = buildNumberedPerformance(guide, {{0, 1, {}}}, &readOnlyMeasures);
+    check(performance.notes.size() == 2 && performance.notes[1].sourceNoteIndex == -1 && guide.notes.size() == 1 &&
+              guide.notes.front().confidence == 1 && readOnlyMeasures == std::vector<int>{0},
+          "An uncertain lower-hand sound belongs to the read-only measure list, not the editable guide");
+
+    auto image = scoreImage(true);
+    {
+        QPainter painter(&image);
+        painter.setPen(QPen(Qt::black, 1));
+        // A small sharp immediately before the fourth digit of the lower row.
+        painter.drawLine(295, 223, 295, 232);
+        painter.drawLine(299, 222, 299, 231);
+        painter.drawLine(293, 226, 301, 224);
+        painter.drawLine(293, 230, 301, 228);
+    }
+    const auto recognized = LocalRecognizer::recognize(image, "lower.png");
+    check(recognized.staffPerformance && recognized.staffPerformance->notes.size() == 33 &&
+              recognized.score.notes.size() == 16,
+          "A lower-hand mark must not change the guide or add a sound");
+    check(recognized.warnings.contains(trText("messages.recognition.read_only_review").arg(1).arg(1)) &&
+              !recognized.warnings.contains(trText("messages.recognition.uncertain_notes").arg(1)),
+          "A read-only lower note must point to its measure without claiming an editable review item");
 }
 
 void servePayload(QTcpServer &server, const QJsonObject &payload)
@@ -197,6 +373,14 @@ int main(int argc, char **argv)
     using namespace singlilt;
     try
     {
+        check(argc > 1, "The recognition regression requires the application executable argument");
+        {
+            LanguageManager languages(QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/language");
+            check(languages.setLanguage("en_US"), "Load recognition warning translations");
+            checkPrintedAccidentals();
+            checkPrintedPages();
+            checkReadOnlyReview();
+        }
         const auto plain = LocalRecognizer::recognize(scoreImage(false), "plain.png");
         std::cout << "Plain notes=" << plain.score.notes.size() << " polyphony=" << bool(plain.staffPerformance)
                   << '\n';
@@ -263,6 +447,18 @@ int main(int argc, char **argv)
                                             *reopenedKey.staffPerformance)
                       .valid(),
               "JPP preserves independently timed key changes and their performed pitches");
+        auto badPickup = scoreToJson(timedProject.score);
+        badPickup.insert("pickupTicks", ticksPerBar(timedProject.score));
+        bool invalidPickup = false;
+        try
+        {
+            scoreFromJson(badPickup);
+        }
+        catch (const std::runtime_error &error)
+        {
+            invalidPickup = error.what() == trText("ui.editor.invalid_structure").toStdString();
+        }
+        check(invalidPickup, "Reject a full bar encoded as a pickup");
         auto duplicateKeyJson = scoreToJson(timedProject.score);
         duplicateKeyJson.insert(
             "keyChanges", QJsonArray{QJsonObject{{"startTick", 480}, {"tonic", 2}, {"sourceNoteIndex", -1}},
@@ -346,7 +542,6 @@ int main(int argc, char **argv)
         auto singlePayload = scoreToJson(braced.score);
         singlePayload.insert("numberedLayout", "single");
         singlePayload.insert("staffPerformance", staffPerformanceToJson(single));
-        check(argc > 1, "The recognition regression requires the application executable argument");
         const auto cli = cliResult(QString::fromLocal8Bit(argv[1]), image, singlePayload);
         check(cli.staffPerformance && cli.staffPerformance->staffCount == 1 &&
                   !cli.practiceMix.accompanimentEnabled,

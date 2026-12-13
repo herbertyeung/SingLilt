@@ -43,7 +43,13 @@ enum class MenuIcon
     Microphone,
     Stop,
     Calibration,
-    Replay
+    Replay,
+    Import,
+    Restore,
+    Keyboard,
+    NumberedNotation,
+    StaffNotation,
+    Print
 };
 
 QIcon menuIcon(MenuIcon icon);

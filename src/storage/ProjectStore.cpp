@@ -334,6 +334,10 @@ QJsonObject scoreToJson(const Score &s)
             object.insert("accent", true);
         if (n.staccato)
             object.insert("staccato", true);
+        if (n.openingParenthesis)
+            object.insert("openingParenthesis", true);
+        if (n.closingParenthesis)
+            object.insert("closingParenthesis", true);
         notes.append(object);
     }
     for (const auto &r : s.repeats)
@@ -350,6 +354,8 @@ QJsonObject scoreToJson(const Score &s)
     result.insert("lyricist", qs(s.lyricist));
     result.insert("composer", qs(s.composer));
     result.insert("editorMinimumBars", s.editorMinimumBars);
+    if (s.pickupTicks >= 0)
+        result.insert("pickupTicks", s.pickupTicks);
     if (!s.writtenMeasures.empty())
     {
         for (const auto &measure : s.writtenMeasures)
@@ -384,6 +390,8 @@ Score scoreFromJson(const QJsonObject &o, bool deferTimelineValidation)
     s.lyricist = o.value("lyricist").toString().toStdString();
     s.composer = o.value("composer").toString().toStdString();
     s.editorMinimumBars = integer(o, "editorMinimumBars", 0);
+    s.pickupTicks = integer(o, "pickupTicks", -1);
+    require(s.pickupTicks >= -1 && s.pickupTicks <= MaximumNoteDurationTicks, "ui.editor.invalid_structure");
     require(s.editorMinimumBars >= 0 && s.editorMinimumBars <= 128, "messages.storage.invalid_editor_metadata");
     s.tonic = integer(o, "tonic", 0, true);
     s.bpm = number(o, "bpm", 90, true);
@@ -422,6 +430,8 @@ Score scoreFromJson(const QJsonObject &o, bool deferTimelineValidation)
         require(note.dynamicLevel >= 0 && note.dynamicLevel <= 6, "ui.editor.invalid_composition");
         note.accent = boolean(n, "accent", false, "ui.editor.invalid_composition");
         note.staccato = boolean(n, "staccato", false, "ui.editor.invalid_composition");
+        note.openingParenthesis = boolean(n, "openingParenthesis", false, "ui.editor.invalid_composition");
+        note.closingParenthesis = boolean(n, "closingParenthesis", false, "ui.editor.invalid_composition");
         note.measure = integer(n, "measure", 0);
         note.pageIndex = integer(n, "pageIndex", 0);
         note.hasImageAnchor = boolean(n, "hasImageAnchor", true, "messages.storage.invalid_rectangle");
@@ -535,6 +545,7 @@ Score scoreFromJson(const QJsonObject &o, bool deferTimelineValidation)
                 s.bpm <= MaximumScoreBpm,
             "messages.storage.invalid_key_tempo");
     require(ticksPerBar(s) > 0, "messages.storage.invalid_meter");
+    require(s.pickupTicks < ticksPerBar(s), "ui.editor.invalid_structure");
     if (deferTimelineValidation ||
         (s.notes.empty() && s.repeats.empty() && s.writtenMeasures.empty() && s.keyChanges.empty()))
         return s;

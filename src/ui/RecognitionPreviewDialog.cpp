@@ -24,6 +24,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cstdlib>
@@ -41,8 +42,8 @@ RecognitionPreviewDialog::RecognitionPreviewDialog(Project project, QString sour
         originalImage_ = project_.staffPages.front().sourceImage;
     setObjectName("recognitionPreview");
     setModal(false);
-    resize(1220, 820);
-    setMinimumSize(900, 640);
+    resize(1080, 720);
+    setMinimumSize(720, 510);
     createUi();
     populateNotes();
     retranslateUi();
@@ -51,16 +52,14 @@ RecognitionPreviewDialog::RecognitionPreviewDialog(Project project, QString sour
 void RecognitionPreviewDialog::createUi()
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(18, 16, 18, 16);
-    layout->setSpacing(10);
+    layout->setContentsMargins(14, 12, 14, 12);
+    layout->setSpacing(8);
 
     source_ = new QLabel(this);
     source_->setObjectName("previewSource");
     source_->setTextFormat(Qt::PlainText);
     source_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     source_->setWordWrap(true);
-    layout->addWidget(source_);
-
     title_ = new QLabel(this);
     title_->setObjectName("previewTitle");
     title_->setTextFormat(Qt::PlainText);
@@ -70,6 +69,7 @@ void RecognitionPreviewDialog::createUi()
     titleFont.setBold(true);
     title_->setFont(titleFont);
     layout->addWidget(title_);
+    layout->addWidget(source_);
 
     auto *metadata = new QHBoxLayout;
     summary_ = new QLabel(this);
@@ -90,9 +90,16 @@ void RecognitionPreviewDialog::createUi()
     fitWidth_ = new QPushButton(this);
     fitWidth_->setObjectName("previewFitWidth");
     metadata->addWidget(fitWidth_);
+    detailsToggle_ = new QToolButton(this);
+    detailsToggle_->setObjectName("previewDetailsToggle");
+    detailsToggle_->setCheckable(true);
+    detailsToggle_->setArrowType(Qt::RightArrow);
+    detailsToggle_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    metadata->addWidget(detailsToggle_);
     layout->addLayout(metadata);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setObjectName("previewSplit");
     scoreView_ = new ScoreView(splitter);
     scoreView_->setObjectName("previewScoreView");
     scoreView_->setScore(project_.image, project_.score, 0, project_.staffImagePlayback);
@@ -126,7 +133,9 @@ void RecognitionPreviewDialog::createUi()
     else
         splitter->addWidget(scoreView_);
 
-    notes_ = new QTableWidget(0, 8, splitter);
+    details_ = new QTabWidget(splitter);
+    details_->setObjectName("previewDetails");
+    notes_ = new QTableWidget(0, 8, details_);
     notes_->setObjectName("previewNotes");
     notes_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     notes_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -137,24 +146,38 @@ void RecognitionPreviewDialog::createUi()
     notes_->verticalHeader()->hide();
     for (int column : {0, 1, 2, 3, 6, 7})
         notes_->horizontalHeader()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-    notes_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    notes_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
-    splitter->addWidget(notes_);
-    splitter->setChildrenCollapsible(false);
-    splitter->setStretchFactor(0, 3);
-    splitter->setStretchFactor(1, 2);
-    splitter->setSizes({660, 500});
-    layout->addWidget(splitter, 1);
-
-    warningsTitle_ = new QLabel(this);
-    warningsTitle_->setTextFormat(Qt::PlainText);
-    layout->addWidget(warningsTitle_);
-    warnings_ = new QPlainTextEdit(this);
+    for (int column : {4, 5})
+    {
+        if (project_.staffPerformance)
+            notes_->horizontalHeader()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
+        else
+        {
+            notes_->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Interactive);
+            notes_->setColumnWidth(column, 92);
+        }
+    }
+    details_->addTab(notes_, QString());
+    warnings_ = new QPlainTextEdit(details_);
     warnings_->setObjectName("previewWarnings");
     warnings_->setReadOnly(true);
-    warnings_->setMinimumHeight(60);
-    warnings_->setMaximumHeight(125);
-    layout->addWidget(warnings_);
+    details_->addTab(warnings_, QString());
+    splitter->addWidget(details_);
+    splitter->setChildrenCollapsible(false);
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 0);
+    details_->hide();
+    layout->addWidget(splitter, 1);
+    connect(detailsToggle_, &QToolButton::toggled, this,
+            [this, splitter](bool open)
+            {
+                detailsToggle_->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+                details_->setVisible(open);
+                if (open)
+                {
+                    const int width = splitter->width();
+                    splitter->setSizes({width * 2 / 3, width / 3});
+                }
+            });
 
     if (project_.processing.value("tempoNeedsConfirmation").toBool())
     {
@@ -182,11 +205,6 @@ void RecognitionPreviewDialog::createUi()
     footer_->setObjectName("previewNotice");
     footer_->setTextFormat(Qt::PlainText);
     footer_->setWordWrap(true);
-    footer_->setFrameShape(QFrame::StyledPanel);
-    footer_->setMargin(10);
-    QFont noticeFont = footer_->font();
-    noticeFont.setBold(true);
-    footer_->setFont(noticeFont);
     layout->addWidget(footer_);
 
     auto *actions = new QHBoxLayout;
@@ -390,7 +408,11 @@ void RecognitionPreviewDialog::retranslateUi()
             .arg(score.notes.size())
             .arg(score.repeats.size()));
     fitWidth_->setText(trText("ui.preview.fit_width"));
-    warningsTitle_->setText(trText("ui.preview.warnings"));
+    details_->setTabText(0, trText("ui.preview.note_details"));
+    details_->setTabText(1, trText("ui.preview.warnings"));
+    detailsToggle_->setText(project_.warnings.isEmpty()
+                                ? trText("ui.preview.details")
+                                : trText("ui.preview.details_with_warnings").arg(project_.warnings.size()));
     footer_->setText(trText("ui.preview.not_applied"));
     close_->setText(trText("ui.preview.close"));
     apply_->setText(trText("ui.preview.apply"));

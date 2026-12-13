@@ -11,24 +11,31 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace singlilt
 {
-ScorePropertiesPanel::ScorePropertiesPanel(QWidget *parent) : QWidget(parent)
+ScorePropertiesPanel::ScorePropertiesPanel(Presentation presentation, QWidget *parent)
+    : QWidget(parent), presentation_(presentation)
 {
+    const bool dialog = presentation == Presentation::NewScore;
     setObjectName("scorePropertiesPanel");
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(16, 16, 16, 16);
-    layout->setSpacing(14);
-    auto *heading = new QLabel(trText("ui.editor.properties"));
-    heading->setObjectName("editorHeading");
-    heading->setProperty("_ui_text", QByteArray("ui.editor.properties"));
-    layout->addWidget(heading);
+    layout->setContentsMargins(dialog ? QMargins(0, 0, 0, 0) : QMargins(16, 16, 16, 16));
+    layout->setSpacing(dialog ? 10 : 14);
+    if (!dialog)
+    {
+        auto *heading = new QLabel(trText("ui.editor.properties"));
+        heading->setObjectName("editorHeading");
+        heading->setProperty("_ui_text", QByteArray("ui.editor.properties"));
+        layout->addWidget(heading);
+    }
     auto *form = new QFormLayout;
-    form->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    form->setRowWrapPolicy(dialog ? QFormLayout::WrapLongRows : QFormLayout::WrapAllRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setSpacing(10);
-    auto field = [this, form](const char *key, const char *name)
+    auto field = [this](QFormLayout *form, const char *key, const char *name)
     {
         auto *edit = new QLineEdit;
         edit->setObjectName(name);
@@ -45,8 +52,9 @@ ScorePropertiesPanel::ScorePropertiesPanel(QWidget *parent) : QWidget(parent)
                 });
         return edit;
     };
-    title_ = field("ui.editor.title", "editorTitle");
-    subtitle_ = field("ui.editor.subtitle", "editorSubtitle");
+    title_ = field(form, "ui.editor.title", "editorTitle");
+    if (!dialog)
+        subtitle_ = field(form, "ui.editor.subtitle", "editorSubtitle");
     key_ = new QComboBox;
     key_->setObjectName("editorKey");
     for (int i = 0; i < 12; ++i)
@@ -78,14 +86,42 @@ ScorePropertiesPanel::ScorePropertiesPanel(QWidget *parent) : QWidget(parent)
     tempo_->setDecimals(1);
     form->addRow(trText("ui.option.tempo"), tempo_);
     form->labelForField(tempo_)->setProperty("_ui_text", QByteArray("ui.option.tempo"));
-    lyricist_ = field("ui.editor.lyricist", "editorLyricist");
-    composer_ = field("ui.editor.composer", "editorComposer");
     layout->addLayout(form);
-    auto *hint = new QLabel(trText("ui.editor.properties_hint"));
-    hint->setWordWrap(true);
-    hint->setProperty("_ui_text", QByteArray("ui.editor.properties_hint"));
-    layout->addWidget(hint);
-    layout->addStretch();
+    if (dialog)
+    {
+        auto *toggle = new QToolButton;
+        toggle->setObjectName("newScoreDetails");
+        toggle->setText(trText("ui.editor.optional_metadata"));
+        toggle->setCheckable(true);
+        toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        toggle->setArrowType(Qt::RightArrow);
+        layout->addWidget(toggle, 0, Qt::AlignLeft);
+        auto *details = new QWidget;
+        auto *fields = new QFormLayout(details);
+        fields->setContentsMargins(0, 0, 0, 0);
+        fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        subtitle_ = field(fields, "ui.editor.subtitle", "editorSubtitle");
+        lyricist_ = field(fields, "ui.editor.lyricist", "editorLyricist");
+        composer_ = field(fields, "ui.editor.composer", "editorComposer");
+        layout->addWidget(details);
+        details->hide();
+        connect(toggle, &QToolButton::toggled, this,
+                [toggle, details](bool open)
+                {
+                    toggle->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+                    details->setVisible(open);
+                });
+    }
+    else
+    {
+        lyricist_ = field(form, "ui.editor.lyricist", "editorLyricist");
+        composer_ = field(form, "ui.editor.composer", "editorComposer");
+        auto *hint = new QLabel(trText("ui.editor.properties_hint"));
+        hint->setWordWrap(true);
+        hint->setProperty("_ui_text", QByteArray("ui.editor.properties_hint"));
+        layout->addWidget(hint);
+        layout->addStretch();
+    }
     auto changed = [this]
     {
         if (!loading_ && edited)
@@ -117,7 +153,9 @@ Score ScorePropertiesPanel::editedScore(const Score &base) const
     auto score = base;
     score.title = title_->text().trimmed().toStdString();
     if (score.title.empty())
-        score.title = trText("messages.storage.untitled").toStdString();
+        score.title =
+            trText(presentation_ == Presentation::NewScore ? "ui.editor.untitled" : "messages.storage.untitled")
+                .toStdString();
     score.subtitle = subtitle_->text().toStdString();
     score.lyricist = lyricist_->text().toStdString();
     score.composer = composer_->text().toStdString();

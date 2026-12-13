@@ -193,7 +193,6 @@ OptionsDialog::OptionsDialog(const AppSettings &s, const OptionsContext &c, QWid
     }
     theme_->setCurrentIndex(theme_->findData(static_cast<int>(s.themeMode)));
     general->addRow(caption("ui.options.theme"), theme_);
-    startup_ = toggle(general, "ui.options.startup_classroom", "optionsStartupClassroom", s.startupClassroom);
     markers_ = toggle(general, "ui.option.flags", "optionsMarkers", s.showMarkers);
     directory_ =
         pathRow(general, "ui.options.course_directory", "optionsCourseDirectory", s.lessonDirectory, true);
@@ -371,7 +370,6 @@ bool OptionsDialog::commit()
     auto c = context_;
     s.language = language_->currentData().toString();
     s.themeMode = static_cast<ThemeMode>(theme_->currentData().toInt());
-    s.startupClassroom = startup_->isChecked();
     s.showMarkers = markers_->isChecked();
     s.lessonDirectory = directory_->text().trimmed();
     s.audioBackend = backend_->currentIndex();

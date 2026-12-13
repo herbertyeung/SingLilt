@@ -8,10 +8,8 @@
 #include <functional>
 class QAction;
 class QLabel;
-class QMenu;
 class QPushButton;
 class QToolBar;
-class QToolButton;
 
 namespace singlilt
 {
@@ -19,10 +17,11 @@ class WorkspaceHeader final : public QWidget
 {
   public:
     explicit WorkspaceHeader(QWidget *parent = nullptr);
-    void setActions(QAction *create, QAction *save, QAction *undo, QAction *redo,
-                    const QList<QAction *> &secondary);
+    void setActions(QAction *open, QAction *create, QAction *save, QAction *undo, QAction *redo);
+    void setScoreContext(QWidget *controls);
     void setDocument(const QString &title, const QString &path, bool modified);
     void setAuthoring(bool authoring);
+    void setPracticing(bool practicing);
     void retranslate();
     QLabel *titleLabel() const
     {
@@ -54,7 +53,6 @@ class WorkspaceHeader final : public QWidget
     QPushButton *edit_;
     QPushButton *preview_;
     QToolBar *commands_;
-    QToolButton *more_;
     QString titleText_;
     QString path_;
     bool modified_ = false;

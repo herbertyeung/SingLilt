@@ -203,6 +203,7 @@ void MainWindow::createAudioControls(QVBoxLayout *layout)
         if (audioTask_.state() != AudioTranscriptionTask::State::Ready)
             audioCandidate_.reset();
         refreshAudioTaskUi();
+        refreshCloudTaskUi();
         if (audioTask_.state() == AudioTranscriptionTask::State::Ready ||
             audioTask_.state() == AudioTranscriptionTask::State::Failed)
             QApplication::alert(this, 3000);

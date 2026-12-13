@@ -1,9 +1,10 @@
-// WAV export requests and output-range handling.
+// Score export, printing, and WAV output-range handling.
 // Copyright (c) 2026 Herbert Yeung
 // Author: Herbert Yeung
 // SPDX-License-Identifier: MIT
 
 #include "MainWindow.h"
+#include "ScoreOutput.h"
 #include "audio/WaveRenderer.h"
 #include "i18n/LanguageManager.h"
 
@@ -14,10 +15,18 @@
 #include <QDoubleSpinBox>
 #include <QException>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
 #include <QLabel>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QPrinterInfo>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QVBoxLayout>
 #include <QtConcurrent>
 #include <algorithm>
@@ -27,6 +36,93 @@
 
 namespace singlilt
 {
+void MainWindow::exportScoreFile(ScoreExportFormat format)
+{
+    if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+        return;
+    if (!canOutputScore(project_))
+    {
+        setStatus("ui.score_output.unavailable");
+        return;
+    }
+
+    const bool pdf = format == ScoreExportFormat::Pdf;
+    const QString suffix = pdf ? QStringLiteral("pdf") : QStringLiteral("png");
+    QFileDialog dialog(this, trText(pdf ? "ui.score_output.pdf" : "ui.score_output.png"));
+    dialog.setObjectName("scoreExportFile");
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilter(pdf ? QStringLiteral("PDF (*.pdf)") : QStringLiteral("PNG (*.png)"));
+    dialog.setDefaultSuffix(suffix);
+    const QString baseName =
+        projectPath_.isEmpty() ? trText("ui.score_output.filename") : QFileInfo(projectPath_).completeBaseName();
+    dialog.selectFile(baseName + '.' + suffix);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    const QString path = dialog.selectedFiles().first();
+    try
+    {
+        const auto output = renderScoreOutput(project_);
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            throw std::runtime_error(file.errorString().toStdString());
+        bool written = false;
+        if (pdf)
+        {
+            QPdfWriter writer(&file);
+            writer.setTitle(QString::fromStdString(project_.score.title));
+            writer.setResolution(300);
+            written = writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait,
+                                                       QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter)) &&
+                      printScoreOutput(writer, output);
+        }
+        else
+            written = output.image.save(&file, "PNG");
+        if (!written || !file.commit())
+            throw std::runtime_error(trText("ui.score_output.failed").arg(path).toStdString());
+        setStatus("ui.score_output.saved", {path});
+    }
+    catch (const std::exception &error)
+    {
+        showError(QString::fromUtf8(error.what()));
+    }
+}
+
+void MainWindow::printScore()
+{
+    if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+        return;
+    if (!canOutputScore(project_))
+    {
+        setStatus("ui.score_output.unavailable");
+        return;
+    }
+    if (QPrinterInfo::availablePrinterNames().isEmpty())
+    {
+        setStatus("ui.score_output.no_printer");
+        return;
+    }
+    try
+    {
+        QPrinter printer(QPrinter::HighResolution);
+        printer.setDocName(QString::fromStdString(project_.score.title));
+        QPrintDialog dialog(&printer, this);
+        dialog.setOption(QAbstractPrintDialog::PrintPageRange, false);
+        dialog.setWindowTitle(trText("ui.score_output.print"));
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        if (!printScoreOutput(printer, renderScoreOutput(project_)))
+        {
+            printer.abort();
+            throw std::runtime_error("ui.score_output.print_failed");
+        }
+        setStatus("ui.score_output.printed");
+    }
+    catch (const std::exception &error)
+    {
+        showError(QString::fromUtf8(error.what()));
+    }
+}
+
 void MainWindow::exportWaveFile()
 {
     if (project_.staffPerformance && project_.processing.value("tempoNeedsConfirmation").toBool())

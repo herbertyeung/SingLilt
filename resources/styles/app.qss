@@ -19,6 +19,8 @@ QPushButton {
     padding: 5px 10px;
 }
 QPushButton:hover { background: palette(alternate-base); border-color: palette(highlight); }
+QPushButton:focus { border-color: palette(highlight); }
+QToolButton:focus { border: 1px solid palette(highlight); }
 QPushButton:disabled, QComboBox:disabled { color: palette(placeholder-text); background: palette(alternate-base); }
 QPushButton#play {
     background: palette(highlight);
@@ -29,6 +31,7 @@ QPushButton#play {
     min-width: 72px;
     padding: 7px 10px;
 }
+QPushButton#play:focus { border: 2px solid palette(highlighted-text); padding: 5px 8px; }
 QPushButton#play:disabled { background: palette(alternate-base); color: palette(placeholder-text); }
 QLabel#title { font-size: 18px; font-weight: 600; }
 QLabel#subtitle, QLabel#inspectorHint { color: palette(placeholder-text); font-size: 12px; }
@@ -94,6 +97,10 @@ QLabel#editorPosition { color: palette(link); }
 QWidget#pianoKeyboard QPushButton { border-radius: 0; border: 1px solid #B7C6D3; background: #FFFFFF; color: #263C50; padding: 52px 0 0 0; font-size: 13px; }
 QWidget#pianoKeyboard QPushButton[pianoBlack="true"] { background: #1B2536; color: #FFFFFF; padding: 22px 0 0 0; border: 1px solid #101827; }
 QWidget#pianoKeyboard QPushButton:hover, QWidget#pianoKeyboard QPushButton:pressed { background: #DDF5EE; color: #075C51; }
+QWidget#pianoKeyboard QPushButton:pressed { background: #92C9FF; color: #0A3055; border-color: #357BC2; }
+QPushButton#pianoLiveRecord:enabled, QPushButton#pianoRecordToggle:enabled { background: #B83242; color: #FFFFFF; border-color: #B83242; padding: 4px 15px; font-weight: 600; }
+QPushButton#pianoLiveRecord:hover:enabled, QPushButton#pianoRecordToggle:hover:enabled { background: #9D2433; }
+QPushButton#pianoLiveRecord:enabled:focus, QPushButton#pianoRecordToggle:enabled:focus { border-color: palette(highlight); }
 QWidget#pianoKeyboard QPushButton:focus { border: 2px solid #168577; }
 QWidget#pianoKeyboard QPushButton:disabled, QWidget#pianoKeyboard QPushButton[pianoBlack="true"]:disabled { background: palette(alternate-base); color: palette(placeholder-text); border: 1px solid palette(mid); }
 
@@ -111,8 +118,22 @@ QToolBar#documentCommands QToolButton#editorSave { border-color: palette(mid); }
 QWidget#workspaceMode { background: palette(alternate-base); border-radius: 6px; }
 QWidget#workspaceMode QPushButton { border: 0; padding: 5px 14px; background: transparent; }
 QWidget#workspaceMode QPushButton:checked { background: palette(highlight); color: palette(highlighted-text); }
+QWidget#workspaceMode QPushButton:focus { border: 2px solid palette(highlight); padding: 3px 12px; }
+QWidget#workspaceMode QPushButton:checked:focus { border-color: palette(highlighted-text); }
 QWidget#editorPanelToggles QPushButton { background: transparent; border: 1px solid transparent; padding: 3px 9px; }
 QWidget#editorPanelToggles QPushButton:checked { background: palette(alternate-base); color: palette(link); border-color: palette(mid); }
-QWidget#scoreZoomBar { background: palette(base); }
+QWidget#editorPanelToggles QPushButton:focus, QToolBar#documentCommands QToolButton:focus {
+    border-color: palette(highlight);
+}
+QWidget#numberedEditorToolbar QPushButton:checked:focus { border-color: palette(highlighted-text); }
+QToolButton#newScoreDetails, QToolButton#previewDetailsToggle, QToolButton#playbackDetailsToggle {
+    background: palette(button);
+    border: 1px solid palette(mid);
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QToolButton#newScoreDetails:focus, QToolButton#previewDetailsToggle:focus, QToolButton#playbackDetailsToggle:focus {
+    border-color: palette(highlight);
+}
 QWidget#scoreZoomBar QPushButton { padding: 3px 8px; }
 QWidget#scoreZoomBar QPushButton:checked { background: palette(alternate-base); color: palette(link); border-color: palette(highlight); }

@@ -8,6 +8,7 @@
 #include "i18n/LanguageManager.h"
 #include "storage/ProjectStore.h"
 #include "ui/MainWindow.h"
+#include "ui/NotationRenderer.h"
 #include "ui/ScoreView.h"
 #include <QAction>
 #include <QApplication>
@@ -38,8 +39,11 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QUuid>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 
@@ -117,26 +121,140 @@ class WorkspaceProbe final : public QObject
         check(name + " screenshot saved", window_.grab().save(path));
         screenshots_.append(path);
         const QRect bounds = window_.centralWidget()->rect();
-        for (const auto *controlName :
-             {"workspaceMode", "practiceModeButton", "correctionModeButton", "nextUncertainNote", "practiceSpeed",
-              "transpose", "playbackSource", "outputVolume", "melodyEnabled", "accompanimentEnabled",
-              "accompanimentVolume", "metronome", "programA", "programB", "practiceLoop"})
+        const auto fits = [&](const char *controlName)
         {
             auto *widget = control<QWidget>(controlName);
             const QRect rectangle(widget->mapTo(window_.centralWidget(), QPoint()), widget->size());
             check(QString::fromLatin1(controlName) + " fits " + name_,
                   widget->isVisible() && bounds.contains(rectangle));
-        }
-        check("Window stays at 980 x 700 " + name_, window_.size() == QSize(980, 700));
-        for (const auto *controlName : {"practiceModeButton", "correctionModeButton"})
+        };
+        for (const auto *controlName : {"editorOpen", "play", "position", "outputVolume"})
+            fits(controlName);
+        const bool practicing = control<QPushButton>("practiceModeButton")->isChecked();
+        auto *header = control<QWidget>("workspaceHeader");
+        auto *context = control<QWidget>("scoreContextToolbar");
+        auto *scoreTabs = control<QWidget>("staffScoreTabs");
+        check("No standalone context strip pushes down the score " + name_,
+              scoreTabs->mapTo(window_.centralWidget(), QPoint()).y() -
+                          (header->mapTo(window_.centralWidget(), QPoint()).y() + header->height()) <=
+                      12 &&
+                  !control<QWidget>("staffEditToolbar")->isVisible());
+        if (!practicing)
         {
-            auto *mode = control<QPushButton>(controlName);
+            fits("notationStyle");
+            fits("reviewStatus");
+            fits("nextUncertainNote");
+            fits("tempo");
+            check("Notation and review controls share the document header " + name_,
+                  header->isAncestorOf(context) && context->isVisible() &&
+                      context->geometry().left() > control<QWidget>("documentIdentity")->geometry().right() &&
+                      header->rect().contains(context->geometry()));
+        }
+        else
+            check("Review controls stay out of practice " + name_, context->isHidden());
+        check("Practice controls match mode " + name_,
+              control<QWidget>("practiceTransportControls")->isVisible() == practicing &&
+                  !control<QPushButton>("practiceModeButton")->isVisible());
+        if (practicing)
+            for (const auto *controlName :
+                 {"correctionModeButton", "practiceSpeed", "metronome", "practiceLoop", "playbackDetailsToggle"})
+                fits(controlName);
+        check("Window stays at 980 x 700 " + name_, window_.size() == QSize(980, 700));
+        if (practicing)
+        {
+            auto *mode = control<QPushButton>("correctionModeButton");
             const int iconWidth = mode->icon().isNull() ? 0 : mode->iconSize().width() + 4;
-            check(QString::fromLatin1(controlName) + " label is not clipped " + name_,
+            check("Return to Editor label is not clipped " + name_,
                   mode->width() >= mode->fontMetrics().horizontalAdvance(mode->text()) + iconWidth + 12);
         }
         auto *view = static_cast<ScoreView *>(control<QWidget>("scoreView"));
         check("Mode change fits score width " + name_, view->horizontalScrollBar()->maximum() == 0);
+    }
+    void checkScoreTempo(Project recognized)
+    {
+        recognized.generatedNotation = false;
+        recognized.score.bpm = 96;
+        recognized.accompaniment.reset();
+        window_.setProject(recognized);
+        auto *tempo = control<QDoubleSpinBox>("tempo");
+        check("A recognized numbered score exposes the detected BPM in the editor",
+              tempo->isVisible() && tempo->value() == 96 && !window_.hasUnsavedChanges());
+        const auto oldDuration = window_.timeline().durationSeconds();
+        const auto practiceSpeed = window_.player().speed();
+        window_.player().seek(TicksPerQuarter);
+        tempo->setValue(120.5);
+        check("Changing score BPM updates the timeline but preserves the current beat and practice speed",
+              window_.project().score.bpm == 120.5 && window_.timeline().bpm == 120.5 &&
+                  std::abs(window_.timeline().durationSeconds() - oldDuration * 96 / 120.5) < 1e-8 &&
+                  window_.player().positionTicks() == TicksPerQuarter &&
+                  window_.player().speed() == practiceSpeed && window_.hasUnsavedChanges());
+        if (!args_.isSet("diagnostic-no-audio"))
+        {
+            check("Synthesized playback starts for live BPM correction", window_.player().play());
+            tempo->setValue(112.5);
+            check("A BPM change while playing keeps playback running in the editor",
+                  window_.player().isPlaying() && window_.player().positionTicks() >= TicksPerQuarter &&
+                      window_.timeline().bpm == 112.5 &&
+                      control<QPushButton>("correctionModeButton")->isChecked());
+            window_.player().stop();
+        }
+        check("Correcting BPM leaves the original score image untouched",
+              window_.project().image == recognized.image);
+        const auto corrected = tempo->value();
+        QApplication::processEvents();
+        check("Recognized score tempo screenshot saved", window_.grab().save(folder_ + "/recognized-tempo.png"));
+        const auto path = folder_ + "/corrected-tempo.jpp";
+        saveAs(path);
+        window_.openFile(path);
+        check("Corrected score BPM survives saving and reopening the project",
+              tempo->value() == corrected && window_.project().score.bpm == corrected &&
+                  window_.timeline().bpm == corrected && !window_.hasUnsavedChanges());
+    }
+    void checkProjectTranspose(int previousTranspose, int octave, std::optional<int> savedTranspose)
+    {
+        Project middle;
+        middle.generatedNotation = true;
+        middle.score.notes.resize(4);
+        middle.image = renderNumberedScore(middle.score);
+        Project target = middle;
+        target.score.notes[0].octave = octave;
+        target.image = renderNumberedScore(target.score);
+        ProjectPracticeSettings expected;
+        if (savedTranspose)
+        {
+            expected.transpose = *savedTranspose;
+            expected.loopEnabled = true;
+            expected.loopStart = TicksPerQuarter;
+            expected.loopEnd = 3 * TicksPerQuarter;
+            target.practiceSettings = expected;
+        }
+        QTemporaryDir files(folder_ + "/transpose-XXXXXX");
+        if (!files.isValid())
+            throw std::runtime_error(files.errorString().toStdString());
+        const auto path = files.filePath("target.jpp");
+        saveProject(path, target);
+        auto *transpose = control<QSpinBox>("transpose");
+        auto *play = control<QPushButton>("play");
+        const auto name = QString("C%1 after %2 semitones").arg(4 + octave).arg(previousTranspose);
+        window_.setProject(middle);
+        window_.setProject(loadProject(path));
+        const auto direct = window_.currentProjectPractice();
+        check("Direct open restores playback and loop for " + name,
+              play->isEnabled() && direct.transpose == expected.transpose &&
+                  direct.loopEnabled == expected.loopEnabled && direct.loopStart == expected.loopStart &&
+                  direct.loopEnd == expected.loopEnd &&
+                  window_.project().practiceSettings.has_value() == savedTranspose.has_value());
+        window_.setProject(middle);
+        transpose->setValue(previousTranspose);
+        check("Previous score accepts the boundary transpose for " + name,
+              window_.player().transpose() == previousTranspose);
+        window_.setProject(loadProject(path));
+        const auto switched = window_.currentProjectPractice();
+        check("Switching projects matches direct open for " + name,
+              play->isEnabled() && window_.player().durationTicks() == 4 * TicksPerQuarter &&
+                  transpose->value() == direct.transpose && switched.transpose == direct.transpose &&
+                  switched.loopEnabled == direct.loopEnabled && switched.loopStart == direct.loopStart &&
+                  switched.loopEnd == direct.loopEnd && !window_.hasUnsavedChanges());
     }
     void checkLoopRestoration(Project sample)
     {
@@ -233,6 +351,9 @@ class WorkspaceProbe final : public QObject
         try
         {
             QDir().mkpath(folder_);
+            check("Startup is a clean numbered document, not a practice example",
+                  window_.project().score.notes.empty() && window_.project().score.editorMinimumBars == 4 &&
+                      !window_.hasUnsavedChanges());
             action("menuIntro");
             check("Public practice example opens without a private runtime asset",
                   !window_.project().score.notes.empty() && window_.project().generatedNotation &&
@@ -250,10 +371,9 @@ class WorkspaceProbe final : public QObject
             window_.resize(980, 700);
             auto *practiceMode = control<QPushButton>("practiceModeButton");
             auto *correctionMode = control<QPushButton>("correctionModeButton");
-            check("Practice is default and inspector is hidden",
-                  practiceMode->isChecked() && !correctionMode->isChecked() &&
-                      !window_.findChild<QComboBox *>("workspaceMode") &&
-                      !control<QWidget>("inspectorScroll")->isVisible());
+            check("Editing is default and the practice entry is in the menu",
+                  !practiceMode->isChecked() && correctionMode->isChecked() && !practiceMode->isVisible() &&
+                      control<QWidget>("practiceTransportControls")->isHidden());
             check("Task navigation is available in menus instead of duplicate header buttons",
                   control<QAction>("menuClassroom")->isEnabled() &&
                       control<QAction>("menuEarTraining")->isEnabled() &&
@@ -261,8 +381,17 @@ class WorkspaceProbe final : public QObject
                       !window_.findChild<QPushButton *>("songPracticeTask") &&
                       !window_.findChild<QPushButton *>("classroomTask") &&
                       !window_.findChild<QPushButton *>("earTrainingTask"));
-            correctionMode->click();
-            check("One-click correction reveals inspector and synchronizes the mode buttons",
+            action("menuPracticeMode");
+            auto *details = control<QToolButton>("playbackDetailsToggle");
+            check("Practice keeps playback settings collapsed until requested",
+                  details->isVisible() && control<QWidget>("practiceMixControls")->isHidden());
+            details->click();
+            check("Playback settings are accessible without another dialog",
+                  control<QWidget>("practiceMixControls")->isVisible() &&
+                      control<QComboBox>("playbackSource")->isVisible());
+            details->click();
+            action("menuCorrectionMode");
+            check("Returning to the editor restores the inspector",
                   correctionMode->isChecked() && !practiceMode->isChecked() &&
                       control<QWidget>("inspectorScroll")->isVisible());
             control<QComboBox>("noteDegree")->setCurrentIndex(3);
@@ -345,7 +474,7 @@ class WorkspaceProbe final : public QObject
                                            qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
                                        dialog->button(QMessageBox::Cancel)->click();
                                });
-            practiceMode->click();
+            action("menuPracticeMode");
             check("Cancel mode switch retains unapplied draft",
                   correctionMode->isChecked() && !practiceMode->isChecked() &&
                       control<QWidget>("inspectorScroll")->isVisible() &&
@@ -357,7 +486,7 @@ class WorkspaceProbe final : public QObject
                                            qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
                                        dialog->button(QMessageBox::Discard)->click();
                                });
-            practiceMode->click();
+            action("menuPracticeMode");
             check("Explicit discard switches to practice",
                   practiceMode->isChecked() && !correctionMode->isChecked() &&
                       !control<QWidget>("inspectorScroll")->isVisible() && !window_.hasUnsavedChanges());
@@ -389,7 +518,7 @@ class WorkspaceProbe final : public QObject
             {
                 languages_.setLanguage(locale);
                 QApplication::processEvents();
-                practiceMode->click();
+                action("menuPracticeMode");
                 name_ = locale + " practice";
                 screenshot(locale + "-practice-980x700");
                 correctionMode->click();
@@ -485,7 +614,7 @@ class WorkspaceProbe final : public QObject
                       reopenedNumbered.score.notes[0].lyric == "corrected numbered lyric" &&
                       staffPerformanceToJson(*reopenedNumbered.staffPerformance) == editedParts);
             control<QComboBox>("programA")->setCurrentIndex(control<QComboBox>("programA")->findData(40));
-            practiceMode->click();
+            action("menuPracticeMode");
             const auto auditions = window_.player().voiceState().previewNoteOns;
             clickGuide(1);
             QEventLoop previewLoop;
@@ -539,7 +668,7 @@ class WorkspaceProbe final : public QObject
             repeating.score.repeats = {{0, repeating.score.notes.size(), 2, -1}};
             repeating.staffPerformance->timingFingerprint = staffTimingFingerprint(repeating.score);
             window_.setProject(repeating);
-            practiceMode->click();
+            action("menuPracticeMode");
             control<QComboBox>("verseSelector")->setCurrentIndex(control<QComboBox>("verseSelector")->findData(1));
             clickGuide(0);
             check("Numbered source clicks stay on the selected repeat pass",
@@ -586,6 +715,10 @@ class WorkspaceProbe final : public QObject
             window_.setProject(sample);
             check("Replacing project clears history",
                   !control<QAction>("menuUndo")->isEnabled() && !control<QAction>("menuRedo")->isEnabled());
+            checkScoreTempo(sample);
+            checkProjectTranspose(24, 4, 0);
+            checkProjectTranspose(-24, -4, 2);
+            checkProjectTranspose(24, 4, std::nullopt);
             checkLoopRestoration(sample);
             checkOriginalVolume(sample);
         }

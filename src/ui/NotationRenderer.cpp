@@ -5,6 +5,7 @@
 
 #include "NotationRenderer.h"
 
+#include "domain/NumberedEditing.h"
 #include "domain/Timeline.h"
 #include "i18n/LanguageManager.h"
 
@@ -87,6 +88,7 @@ struct Segment
     std::int64_t startInBar = 0;
     double leftExtent = 0, rightExtent = 0;
     int degree = 0, octave = 0, accidental = 0;
+    bool openingParenthesis = false, closingParenthesis = false;
 };
 
 struct Bar
@@ -100,9 +102,14 @@ struct Bar
 struct Anchor
 {
     SourceRect source;
-    int line = 0;
     int measure = 0;
 };
+
+bool hasLyrics(const Note &note)
+{
+    return !note.lyric.empty() || std::any_of(note.verseLyrics.begin(), note.verseLyrics.end(),
+                                              [](const auto &text) { return !text.empty(); });
+}
 
 [[noreturn]] void fail(const char *key)
 {
@@ -130,10 +137,18 @@ void recordNumberedRasterization()
     rasterizations.fetch_add(1, std::memory_order_relaxed);
 }
 
+int numberedScoreImageHeight(double systemsBottom)
+{
+    const int height = int(std::ceil(systemsBottom + Margin + 72));
+    if (height > MaximumHeight)
+        fail("messages.audio_import.notation_too_large");
+    return height;
+}
+
 static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
                                       const std::vector<NumberedMeasureGrid> *sharedGrid, bool rasterize,
                                       const std::vector<NumberedMeasureSpan> *measures,
-                                      const std::vector<QString> *labels)
+                                      const std::vector<QString> *labels, NumberedVoiceStyle style)
 {
     auto validation = score;
     if (validation.notes.empty())
@@ -148,27 +163,39 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     if (layout)
         *layout = {};
     const int barTicks = ticksPerBar(score);
+    const int pickup = numberedPickupTicks(score);
+    const int firstBarTicks = pickup > 0 ? pickup : barTicks;
     std::int64_t totalTicks = 0;
-    std::size_t lyricRows = 1;
+    const bool compact = style != NumberedVoiceStyle::Standard;
+    const bool chordPart = style == NumberedVoiceStyle::ChordPart;
+    std::size_t lyricRows = compact ? 0 : 1;
     int aboveDots = 0;
     int belowDots = 0;
     for (const auto &note : score.notes)
     {
         totalTicks += note.durationTicks;
-        lyricRows = std::max(lyricRows, lyricVerses(note).size());
+        if (!compact || hasLyrics(note))
+            lyricRows = std::max(lyricRows, lyricVerses(note).size());
         if (note.degree != 0)
         {
             aboveDots = std::max(aboveDots, note.octave);
             belowDots = std::max(belowDots, -note.octave);
         }
     }
-    const auto barCount =
-        measures ? std::int64_t(measures->size())
-                 : std::max<std::int64_t>({1, score.editorMinimumBars, (totalTicks + barTicks - 1) / barTicks});
+    const auto barCount = measures ? std::int64_t(measures->size()) : numberedBarCount(score);
+    const auto measureAt = [&](std::int64_t tick)
+    {
+        if (measures)
+            return int(numberedMeasureAt(*measures, tick));
+        return tick < firstBarTicks ? 0 : 1 + int((tick - firstBarTicks) / barTicks);
+    };
     const auto startOf = [&](std::size_t index)
-    { return measures ? (*measures)[index].start : std::int64_t(index) * barTicks; };
-    const auto endOf = [&](std::size_t index)
-    { return measures ? (*measures)[index].end : (std::int64_t(index) + 1) * barTicks; };
+    {
+        return measures     ? (*measures)[index].start
+               : index == 0 ? 0
+                            : firstBarTicks + (std::int64_t(index) - 1) * barTicks;
+    };
+    const auto endOf = [&](std::size_t index) { return measures ? (*measures)[index].end : startOf(index + 1); };
     const auto beatOf = [&](std::size_t index)
     { return TicksPerQuarter * 4 / (measures ? (*measures)[index].unit : score.beatUnit); };
     const auto beatsOf = [&](std::size_t index)
@@ -178,7 +205,7 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     const bool marks = std::any_of(score.notes.begin(), score.notes.end(), [](const Note &note)
                                    { return note.dynamicLevel || note.accent || note.staccato; });
     double rowHeight = 126 + 7 * (aboveDots + belowDots) + 26 * lyricRows + (marks ? 52 : 0) + (measures ? 28 : 0);
-    if (HeaderHeight + std::ceil(barCount / 4.0) * rowHeight + Margin > MaximumHeight)
+    if (!compact && HeaderHeight + std::ceil(barCount / 4.0) * rowHeight + Margin > MaximumHeight)
         fail("messages.audio_import.notation_too_large");
 
     QFont numberFont("Times New Roman");
@@ -201,6 +228,7 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     int key = score.tonic;
     const int initialDots = aboveDots + belowDots;
     int maximumUnderlines = 0;
+    bool needsTieSpace = false;
     for (std::size_t i = 0; i < score.notes.size(); ++i)
     {
         const auto &note = score.notes[i];
@@ -209,13 +237,24 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         if (measures)
             key = (*measures)[numberedMeasureAt(*measures, tick)].tonic;
         sourcePitches.push_back(midiPitch(note, key));
+        // A silent gap in a chord part aligns the next attack with the hand's main row.
+        if (chordPart && !note.degree && !note.dynamicLevel && !note.accent && !note.staccato &&
+            !note.openingParenthesis && !note.closingParenthesis && !hasLyrics(note))
+        {
+            anchors[i].measure = measureAt(tick);
+            tick += note.durationTicks;
+            continue;
+        }
         std::int64_t remaining = note.durationTicks;
         bool continuation = false;
         while (remaining > 0)
         {
-            const int measure = measures ? int(numberedMeasureAt(*measures, tick)) : int(tick / barTicks);
+            const int measure = measureAt(tick);
             const auto duration = std::min(remaining, endOf(measure) - tick);
             Segment segment{i, duration, continuation, measure, rhythmGlyph(duration)};
+            needsTieSpace |= continuation || note.tieToNext;
+            segment.openingParenthesis = !continuation && note.openingParenthesis;
+            segment.closingParenthesis = duration == remaining && note.closingParenthesis;
             segment.degree = note.degree;
             segment.octave = note.octave;
             segment.accidental = note.accidental;
@@ -275,6 +314,11 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
                 segment.rightExtent =
                     std::max(segment.rightExtent,
                              digitWidth / 2 + small.horizontalAdvance(QString("(%1t)").arg(duration)) + 12);
+            const double leftParen = segment.openingParenthesis ? numbers.horizontalAdvance("(") + 4 : 0;
+            const double rightParen = segment.closingParenthesis ? numbers.horizontalAdvance(")") + 4 : 0;
+            segment.cellWidth += leftParen + rightParen;
+            segment.leftExtent += leftParen;
+            segment.rightExtent += rightParen;
             auto &bar = bars[static_cast<std::size_t>(measure)];
             bar.width += segment.cellWidth;
             bar.segments.push_back(segments.size());
@@ -286,6 +330,15 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     }
 
     rowHeight += maximumUnderlines * 5 + 7 * (aboveDots + belowDots - initialDots);
+    const double topPadding = compact && !marks && !needsTieSpace ? 12 : 34;
+    const double numberTopOffset = topPadding + aboveDots * 7 + (marks ? 30 : 0) + (measures ? 28 : 0);
+    const double lyricTopOffset =
+        numberTopOffset + numbers.height() + maximumUnderlines * 5 + belowDots * 7 + 27 + (marks ? 22 : 0);
+    if (compact)
+    {
+        const double bottom = numberTopOffset + numbers.height() + maximumUnderlines * 5 + belowDots * 7 + 14;
+        rowHeight = std::ceil(marks || lyricRows ? lyricTopOffset + lyricRows * 26 + 4 : bottom);
+    }
 
     int row = 0;
     int barsInRow = 0;
@@ -298,7 +351,7 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         const int beatTicks = beatOf(barIndex);
         const int emptySlots =
             firstEmpty < endOf(barIndex) ? int((endOf(barIndex) - firstEmpty + beatTicks - 1) / beatTicks) : 0;
-        if (layout && emptySlots)
+        if (layout && emptySlots && !chordPart)
         {
             if (bar.width + 12 * emptySlots > ContentWidth)
                 fail("messages.audio_import.notation_too_large");
@@ -325,9 +378,7 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
         ++barsInRow;
     }
     const int height = std::max(score.editorMinimumBars > 0 ? 1900 : 0,
-                                static_cast<int>(std::ceil(headerHeight + (row + 1) * rowHeight + Margin + 72)));
-    if (height > MaximumHeight)
-        fail("messages.audio_import.notation_too_large");
+                                numberedScoreImageHeight(headerHeight + (row + 1) * rowHeight));
 
     const auto gridPoint = [&](std::size_t measure, std::int64_t tick) -> const NumberedSpacingPoint &
     {
@@ -338,9 +389,6 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             fail("ui.editor.invalid_composition");
         return *found;
     };
-    const double numberTopOffset = 34 + aboveDots * 7 + (marks ? 30 : 0) + (measures ? 28 : 0);
-    const double lyricTopOffset =
-        numberTopOffset + numbers.height() + maximumUnderlines * 5 + belowDots * 7 + 27 + (marks ? 22 : 0);
     for (auto &bar : bars)
     {
         double usedWidth = 2 * BarPadding;
@@ -370,7 +418,6 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             if (!segment.continuation)
                 anchors[segment.noteIndex] = {
                     {segment.centerX - digitWidth / 2, segment.numberTop, digitWidth, numbers.height()},
-                    segment.row,
                     segment.measure};
             left += cellWidth;
         }
@@ -397,7 +444,7 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             }
             const auto start = startOf(i);
             const auto firstEmpty = std::max(totalTicks, start);
-            if (firstEmpty >= endOf(i))
+            if (chordPart || firstEmpty >= endOf(i))
                 continue;
             const int beatTicks = beatOf(i);
             const int slots = int((endOf(i) - firstEmpty + beatTicks - 1) / beatTicks);
@@ -434,8 +481,8 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     for (std::size_t i = 0; i < score.notes.size(); ++i)
     {
         score.notes[i].source = anchors[i].source;
-        score.notes[i].hasImageAnchor = true;
-        score.notes[i].line = anchors[i].line;
+        score.notes[i].hasImageAnchor = anchors[i].source.width > 0;
+        score.notes[i].line = bars[std::size_t(anchors[i].measure)].row;
         score.notes[i].measure = anchors[i].measure;
     }
     if (!rasterize)
@@ -541,6 +588,24 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
             painter.drawText(QPointF(segment.centerX + digitWidth / 2 + 5, baseline - 4),
                              QString("(%1t)").arg(segment.duration));
         }
+        if (segment.openingParenthesis || segment.closingParenthesis)
+        {
+            painter.setFont(numberFont);
+            if (segment.openingParenthesis)
+                painter.drawText(QPointF(segment.centerX - digitWidth / 2 - small.horizontalAdvance(accidental) -
+                                             numbers.horizontalAdvance("(") - 7,
+                                         baseline),
+                                 QStringLiteral("("));
+            if (segment.closingParenthesis)
+            {
+                double extension = segment.rhythm.dashes * 30 + (segment.rhythm.dotted ? 13 : 0);
+                if (!segment.rhythm.exact)
+                    extension =
+                        std::max(extension, small.horizontalAdvance(QString("(%1t)").arg(segment.duration)));
+                painter.drawText(QPointF(segment.centerX + digitWidth / 2 + extension + 6, baseline),
+                                 QStringLiteral(")"));
+            }
+        }
         if (!segment.continuation)
         {
             painter.setFont(smallFont);
@@ -625,17 +690,19 @@ static QImage renderNumberedScoreImpl(Score &score, NumberedScoreLayout *layout,
     return image;
 }
 
-NumberedScoreLayout layoutNumberedScore(Score &score, const std::vector<NumberedMeasureSpan> *measures)
+NumberedScoreLayout layoutNumberedScore(Score &score, const std::vector<NumberedMeasureSpan> *measures,
+                                        NumberedVoiceStyle style)
 {
     NumberedScoreLayout layout;
-    renderNumberedScoreImpl(score, &layout, nullptr, false, measures, nullptr);
+    renderNumberedScoreImpl(score, &layout, nullptr, false, measures, nullptr, style);
     return layout;
 }
 QImage renderNumberedScore(Score &score, NumberedScoreLayout *layout,
                            const std::vector<NumberedMeasureGrid> *sharedGrid,
-                           const std::vector<NumberedMeasureSpan> *measures, const std::vector<QString> *labels)
+                           const std::vector<NumberedMeasureSpan> *measures, const std::vector<QString> *labels,
+                           NumberedVoiceStyle style)
 {
-    return renderNumberedScoreImpl(score, layout, sharedGrid, true, measures, labels);
+    return renderNumberedScoreImpl(score, layout, sharedGrid, true, measures, labels, style);
 }
 
 } // namespace singlilt

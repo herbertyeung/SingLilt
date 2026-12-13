@@ -27,7 +27,6 @@ struct AppSettings
     AppSettings();
     QString language;
     ThemeMode themeMode = ThemeMode::System;
-    bool startupClassroom = false;
     bool showMarkers = true;
     QString lessonDirectory;
     int audioBackend = 0;

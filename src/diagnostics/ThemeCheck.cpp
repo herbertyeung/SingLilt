@@ -155,15 +155,20 @@ void runThemeCheck(MainWindow &window, LanguageManager &languages, ThemeManager 
                 report.insert("initialSystemScheme", static_cast<int>(systemScheme));
                 check(themes.isDark() == (systemScheme == Qt::ColorScheme::Dark),
                       "system mode reads the platform scheme");
-                // Exercise the Qt notification path without changing the user's Windows preferences.
-                application.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
-                pump();
-                check(themes.isDark() && application.palette().color(QPalette::Window).lightness() < 128,
-                      "system mode responds to a dark scheme notification");
-                application.styleHints()->setColorScheme(Qt::ColorScheme::Light);
-                pump();
-                check(!themes.isDark() && application.palette().color(QPalette::Window).lightness() > 128,
-                      "system mode responds to a light scheme notification");
+                const bool platformNotifications = application.platformName() != "offscreen";
+                report.insert("systemSchemeNotificationsTested", platformNotifications);
+                // The offscreen plugin has no platform scheme to change.
+                if (platformNotifications)
+                {
+                    application.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+                    pump();
+                    check(themes.isDark() && application.palette().color(QPalette::Window).lightness() < 128,
+                          "system mode responds to a dark scheme notification");
+                    application.styleHints()->setColorScheme(Qt::ColorScheme::Light);
+                    pump();
+                    check(!themes.isDark() && application.palette().color(QPalette::Window).lightness() > 128,
+                          "system mode responds to a light scheme notification");
+                }
                 themes.setMode(ThemeMode::Light);
                 application.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
                 pump();

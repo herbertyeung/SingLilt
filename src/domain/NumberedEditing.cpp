@@ -5,6 +5,7 @@
 
 #include "NumberedEditing.h"
 #include <algorithm>
+#include <limits>
 #include <numeric>
 
 namespace singlilt
@@ -20,7 +21,43 @@ int numberedBarCount(const Score &score)
     const int ticks = ticksPerBar(score);
     if (ticks <= 0)
         return 0;
-    return std::max({1, score.editorMinimumBars, int((numberedDuration(score) + ticks - 1) / ticks)});
+    const auto firstBar = numberedPickupTicks(score);
+    const auto remaining = std::max<std::int64_t>(0, numberedDuration(score) - firstBar);
+    return std::max({1, score.editorMinimumBars, (firstBar > 0 ? 1 : 0) + int((remaining + ticks - 1) / ticks)});
+}
+
+int numberedPickupTicks(const Score &score)
+{
+    return score.writtenMeasures.empty() && score.pickupTicks > 0 && score.pickupTicks < ticksPerBar(score)
+               ? score.pickupTicks
+               : 0;
+}
+
+std::int64_t numberedTickLimit(const Score &score)
+{
+    const int bar = ticksPerBar(score);
+    const int pickup = numberedPickupTicks(score);
+    return std::int64_t(MaximumEditorBars - 1) * bar + (pickup ? pickup : bar);
+}
+
+int inferredNumberedPickupTicks(const Score &score)
+{
+    if (score.notes.size() < 2 || !score.writtenMeasures.empty())
+        return 0;
+    const auto &first = score.notes.front();
+    int ticks = 0;
+    const auto bar = ticksPerBar(score);
+    for (const auto &note : score.notes)
+    {
+        if (!note.hasImageAnchor || note.source.width <= 0)
+            return 0;
+        if (note.measure != first.measure)
+            return ticks < bar ? ticks : 0;
+        ticks += note.durationTicks;
+        if (ticks >= bar)
+            return 0;
+    }
+    return 0;
 }
 
 void clearNumberedRestTextAndTies(Score &score, std::size_t index)
@@ -35,12 +72,19 @@ void clearNumberedRestTextAndTies(Score &score, std::size_t index)
         score.notes[index - 1].tieToNext = false;
 }
 
-bool canRestructureNumberedScore(const Score &score)
+namespace
 {
-    return ticksPerBar(score) > 0 && score.repeats.empty() && score.writtenMeasures.empty() &&
-           score.keyChanges.empty() &&
+bool hasUniformMeterAndKey(const Score &score)
+{
+    return ticksPerBar(score) > 0 && score.writtenMeasures.empty() && score.keyChanges.empty() &&
            std::none_of(score.notes.begin(), score.notes.end(),
                         [](const Note &note) { return note.keyOverride >= 0; });
+}
+} // namespace
+
+bool canRestructureNumberedScore(const Score &score)
+{
+    return score.repeats.empty() && hasUniformMeterAndKey(score);
 }
 
 bool appendNumberedNote(Score &score, std::int64_t tick, Note note, std::int64_t limit)
@@ -49,7 +93,7 @@ bool appendNumberedNote(Score &score, std::int64_t tick, Note note, std::int64_t
     const int barTicks = ticksPerBar(score);
     if (!canRestructureNumberedScore(score) || tick < end || note.durationTicks <= 0 ||
         note.durationTicks > MaximumNoteDurationTicks ||
-        tick + note.durationTicks > (limit ? limit : std::int64_t(MaximumEditorBars) * barTicks))
+        tick > (limit ? limit : numberedTickLimit(score)) - note.durationTicks)
         return false;
     const auto gap = tick - end;
     const auto rests = (gap + barTicks - 1) / barTicks;
@@ -72,7 +116,8 @@ bool appendNumberedNote(Score &score, std::int64_t tick, Note note, std::int64_t
 bool insertNumberedBar(Score &score, int bar)
 {
     const int count = numberedBarCount(score);
-    if (!canRestructureNumberedScore(score) || bar < 0 || bar > count || count >= MaximumEditorBars)
+    if (!canRestructureNumberedScore(score) || numberedPickupTicks(score) > 0 || bar < 0 || bar > count ||
+        count >= MaximumEditorBars)
         return false;
     const int length = ticksPerBar(score);
     if (!insertNumberedTime(score, std::int64_t(bar) * length, length))
@@ -102,8 +147,10 @@ bool insertNumberedTime(Score &score, std::int64_t boundary, int length)
                 tail.dynamicLevel = 0;
                 tail.accent = false;
                 tail.staccato = false;
+                tail.openingParenthesis = false;
                 score.notes[i].durationTicks = int(boundary - tick);
                 score.notes[i].tieToNext = false;
+                score.notes[i].closingParenthesis = false;
                 ++i;
                 score.notes.insert(score.notes.begin() + i, tail);
             }
@@ -123,7 +170,8 @@ bool insertNumberedTime(Score &score, std::int64_t boundary, int length)
 
 bool replaceNumberedBarWithRest(Score &score, int bar)
 {
-    if (!canRestructureNumberedScore(score) || bar < 0 || bar >= numberedBarCount(score))
+    if (!hasUniformMeterAndKey(score) || numberedPickupTicks(score) > 0 || bar < 0 ||
+        bar >= numberedBarCount(score))
         return false;
     const int barTicks = ticksPerBar(score);
     return replaceNumberedTimeWithRest(score, std::int64_t(bar) * barTicks, barTicks);
@@ -131,29 +179,46 @@ bool replaceNumberedBarWithRest(Score &score, int bar)
 
 bool replaceNumberedTimeWithRest(Score &score, std::int64_t first, int barTicks)
 {
+    if (first < 0 || barTicks <= 0 || barTicks > MaximumNoteDurationTicks ||
+        first > std::numeric_limits<std::int64_t>::max() - barTicks || !score.keyChanges.empty())
+        return false;
     const auto last = first + barTicks;
     Note rest;
     rest.degree = 0;
     rest.durationTicks = barTicks;
     rest.hasImageAnchor = false;
     std::int64_t tick = 0;
-    for (const auto &note : score.notes)
+    std::size_t lastUnchangedBoundary = 0;
+    std::size_t firstShiftedBoundary = score.notes.size() + 1;
+    for (std::size_t i = 0; i < score.notes.size(); ++i)
     {
+        const auto &note = score.notes[i];
+        if (tick >= first && tick < last && note.keyOverride >= 0)
+            return false;
         if (tick == first && note.degree == 0 && note.durationTicks == barTicks)
             return true;
         // Keep the inherited dynamic after the replaced, now-silent interval.
         if (tick >= first && tick < last && note.dynamicLevel)
             rest.dynamicLevel = note.dynamicLevel;
         tick += note.durationTicks;
+        if (tick <= first)
+            lastUnchangedBoundary = i + 1;
+        if (tick >= last)
+        {
+            firstShiftedBoundary = i + 1;
+            break;
+        }
     }
     if (tick <= first)
     {
+        // Padding after the last note cannot affect an existing repeat.
         auto candidate = score;
+        candidate.repeats.clear();
         if (!candidate.notes.empty())
             candidate.notes.back().tieToNext = false;
         if (!appendNumberedNote(candidate, first, rest, first + barTicks))
             return false;
-        score = std::move(candidate);
+        score.notes = std::move(candidate.notes);
         return true;
     }
     std::vector<Note> notes;
@@ -200,6 +265,32 @@ bool replaceNumberedTimeWithRest(Score &score, std::int64_t first, int barTicks)
     }
     if (notes.size() > MaximumScoreNotes)
         return false;
+
+    // A single rest cannot represent a repeat boundary strictly inside it.
+    // Later boundaries keep the same distance from the end, even when a held note splits.
+    const auto remapBoundary = [&](std::size_t &index)
+    {
+        if (index <= lastUnchangedBoundary)
+            return true;
+        if (index < firstShiftedBoundary || index > score.notes.size())
+            return false;
+        index = notes.size() - (score.notes.size() - index);
+        return true;
+    };
+    auto repeats = score.repeats;
+    for (auto &repeat : repeats)
+    {
+        if (!remapBoundary(repeat.firstNote) || !remapBoundary(repeat.endNote))
+            return false;
+        if (repeat.firstEndingNote >= 0)
+        {
+            std::size_t ending = std::size_t(repeat.firstEndingNote);
+            if (!remapBoundary(ending))
+                return false;
+            repeat.firstEndingNote = int(ending);
+        }
+    }
+    score.repeats = std::move(repeats);
     score.notes = std::move(notes);
     return true;
 }
@@ -207,7 +298,7 @@ bool replaceNumberedTimeWithRest(Score &score, std::int64_t first, int barTicks)
 bool removeNumberedBar(Score &score, int bar)
 {
     const int count = numberedBarCount(score);
-    if (!canRestructureNumberedScore(score) || bar < 0 || bar >= count)
+    if (!canRestructureNumberedScore(score) || numberedPickupTicks(score) > 0 || bar < 0 || bar >= count)
         return false;
     const int length = ticksPerBar(score);
     removeNumberedTime(score, std::int64_t(bar) * length, length);

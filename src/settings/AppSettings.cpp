@@ -86,7 +86,6 @@ AppSettings loadAppSettings()
     if (!LanguageManager::isInstalledLanguage(s.language))
         s.language = defaultLanguage;
     s.themeMode = themeModeFromName(store.value("ui/theme", "system").toString());
-    s.startupClassroom = store.value("ui/startupClassroom", false).toBool();
     s.showMarkers = store.value("ui/showMarkers", true).toBool();
     s.lessonDirectory = store.value("practice/lessonDirectory", defaultLessonDirectory()).toString();
     s.audioBackend = store.value("audio/backend", 0).toInt();
@@ -161,8 +160,7 @@ void validateAppSettings(const AppSettings &s, const AppSettings *previous)
     }
     if (!previous || s.whisperModel != previous->whisperModel)
         existingFile(s.whisperModel, "optionsWhisperModel", "messages.options.model_invalid");
-    if (!previous || s.lessonDirectory != previous->lessonDirectory ||
-        (s.startupClassroom && !previous->startupClassroom))
+    if (!previous || s.lessonDirectory != previous->lessonDirectory)
     {
         try
         {
@@ -198,7 +196,8 @@ void saveAppSettings(const AppSettings &s, const AppSettings *previous)
     QSettings store;
     store.setValue("ui/language", s.language);
     store.setValue("ui/theme", themeModeName(s.themeMode));
-    store.setValue("ui/startupClassroom", s.startupClassroom);
+    // The editor is now the default workspace. Classroom remains available via --classroom.
+    store.remove("ui/startupClassroom");
     store.setValue("ui/showMarkers", s.showMarkers);
     store.setValue("practice/lessonDirectory", s.lessonDirectory);
     store.setValue("audio/backend", s.audioBackend);

@@ -18,7 +18,9 @@ struct NumberedSystem
 
 // Keeps the upper voice as the practice guide; all written pitches use explicit onsets.
 // Shorter measures are padded with rests, never stretched to fit the other hand.
-StaffPerformance buildNumberedPerformance(Score &score, const std::vector<NumberedSystem> &systems);
+// If requested, record the measure of each uncertain note outside the editable guide.
+StaffPerformance buildNumberedPerformance(Score &score, const std::vector<NumberedSystem> &systems,
+                                          std::vector<int> *readOnlyReviewMeasures = nullptr);
 
 struct NumberedGuideCorrection
 {

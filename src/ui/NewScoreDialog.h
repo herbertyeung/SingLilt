@@ -13,6 +13,7 @@ class NewScoreDialog final : public QDialog
 {
   public:
     explicit NewScoreDialog(QWidget *parent = nullptr);
+    static Score initialScore();
     Score score() const;
 
   private:

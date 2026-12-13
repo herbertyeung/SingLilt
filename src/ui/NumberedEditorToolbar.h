@@ -32,12 +32,14 @@ enum class NumberedEditAction
     DeleteBar,
     AddBars,
     Lyrics,
-    Append
+    Append,
+    PianoPerformance
 };
 class NumberedEditorToolbar final : public QWidget
 {
   public:
     explicit NumberedEditorToolbar(QWidget *parent = nullptr);
+    void setImageEditing(bool enabled);
     void setPosition(int bar, double usedBeats, double totalBeats, bool appending = false);
     std::function<void(NumberedEditAction)> actionRequested;
     std::function<void(int)> durationRequested;

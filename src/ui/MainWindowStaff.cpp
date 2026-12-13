@@ -155,7 +155,20 @@ void MainWindow::selectStaffNote(int index)
         if (!linked || current == notes.end())
         {
             selectNote(-1, false);
-            setStatus("ui.staff.numbered_unlinked_tip");
+            const auto &measures = project_.score.writtenMeasures;
+            auto measure = measures.end();
+            if (current != notes.end())
+                measure = std::find_if(measures.begin(), measures.end(),
+                                       [&](const WrittenMeasure &bar)
+                                       {
+                                           return current->startTick >= bar.startTick &&
+                                                  current->startTick < bar.startTick + bar.durationTicks;
+                                       });
+            if (measure != measures.end())
+                setStatus("ui.staff.numbered_read_only_measure",
+                          {QString::number(measure - measures.begin() + 1)});
+            else
+                setStatus("ui.staff.numbered_unlinked_tip");
             if (current != notes.end() && !correctionMode_ && !player_.isPlaying() && !originalAudio_.isPlaying())
                 auditionStaffNote(*current);
             return;
@@ -598,7 +611,8 @@ void MainWindow::refreshStaffNoteInspector()
     if (auto *remove = staffNoteEditor_->findChild<QPushButton *>("staffNoteDelete"))
         remove->setEnabled(editable && !staffNoteEditor_->hasDraft() &&
                            project_.staffPerformance->notes.size() > 1);
-    inspectorScroll_->setVisible(correctionMode_ || (original && selection));
+    if (!numberedEditorActive())
+        inspectorScroll_->setVisible(correctionMode_ || (original && selection));
 }
 
 void MainWindow::previewStaffInspectorNote(const StaffPerformanceNote &before, const StaffPerformanceNote &note)
@@ -891,6 +905,11 @@ void MainWindow::refreshNotationControls()
     if (auto *repeat = findChild<QPushButton *>("inspectorRepeats"))
         repeat->setEnabled(!fullScore && !project_.numberedComposition);
     notationStyle_->setEnabled(project_.generatedNotation);
+    const bool imageViews = canReflowNumberedImage();
+    notationStyle_->setVisible(!imageViews);
+    const QSignalBlocker imageViewBlock(numberedImageView_);
+    numberedImageView_->setVisible(imageViews);
+    numberedImageView_->setCurrentIndex(numberedImageReflow_ ? 1 : 0);
     notationStyle_->setCurrentIndex(project_.generatedNotation
                                         ? notationStyle_->findData(int(project_.notationStyle))
                                         : notationStyle_->findData(-1));
@@ -952,7 +971,7 @@ void MainWindow::setNotationStyle(NotationStyle style)
 
 void MainWindow::importMusicXml(const QString &path, int trackIndex)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !confirmDiscard())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
         return;
     try
     {
@@ -1028,6 +1047,8 @@ void MainWindow::importMusicXml(const QString &path, int trackIndex)
         candidate.processing.insert("musicXmlStaff", track.staff);
         candidate.processing.insert("musicXmlVoice", track.voice);
         projectToJson(candidate);
+        if (!confirmDiscard())
+            return;
         setProject(std::move(candidate), true);
         setStatus("ui.staff.imported", {QString::number(project_.staffPerformance->notes.size())});
     }

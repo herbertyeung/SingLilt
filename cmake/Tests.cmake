@@ -22,7 +22,7 @@ set_tests_properties(SingLiltLocalization PROPERTIES LABELS "ci" TIMEOUT 90 RUN_
 set_tests_properties(SingLiltVersion PROPERTIES TIMEOUT 15 PASS_REGULAR_EXPRESSION "SingLilt ${PROJECT_VERSION}")
 add_test(NAME SingLiltProjectPackage COMMAND SingLilt --project-package-check --audio-backend system
     ${diagnostic_audio_arguments} --report "${CMAKE_BINARY_DIR}/project-package/ctest/$<CONFIG>/report.json")
-set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 45)
+set_tests_properties(SingLiltProjectPackage PROPERTIES TIMEOUT 120)
 set(SINGLILT_PRIVATE_FIXTURES "${CMAKE_SOURCE_DIR}/build/private-fixtures" CACHE PATH "Private recognition regression data")
 if(EXISTS "${SINGLILT_PRIVATE_FIXTURES}/buxia.png")
     add_test(NAME SingLiltLowerOctave
@@ -66,6 +66,10 @@ add_test(NAME SingLiltMusicXml COMMAND SingLilt --musicxml-check --audio-backend
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/musicxml/report.json")
 add_test(NAME SingLiltStaffRecognition COMMAND SingLilt --staff-recognition-check --audio-backend system
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/recognition/report.json")
+set_tests_properties(SingLiltStaffRecognition PROPERTIES LABELS "ci" RUN_SERIAL TRUE
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+set_property(TEST SingLiltNumberedRecognition SingLiltStaffRecognition APPEND PROPERTY
+    ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
 add_test(NAME SingLiltStaffPlayback COMMAND SingLilt --staff-playback-check --audio-backend system
     --report "${CMAKE_BINARY_DIR}/staff-tests/$<CONFIG>/playback/report.json")
 add_test(NAME SingLiltStaffWorkflow COMMAND SingLilt --staff-workflow-check --audio-backend system

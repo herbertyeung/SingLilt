@@ -9,7 +9,6 @@
 #include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMenu>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QToolBar>
@@ -39,7 +38,7 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
     identity_->setTextFormat(Qt::PlainText);
     identityRow->addWidget(title_, 1);
     identityRow->addWidget(identity_);
-    row->addWidget(document_);
+    identityRow->addStretch();
     commands_ = new QToolBar;
     commands_->setObjectName("documentCommands");
     commands_->setMovable(false);
@@ -47,7 +46,7 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
     commands_->setIconSize(QSize(18, 18));
     commands_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     row->addWidget(commands_);
-    row->addStretch();
+    row->addWidget(document_, 1);
     auto *mode = new QWidget;
     mode->setObjectName("workspaceMode");
     auto *modeRow = new QHBoxLayout(mode);
@@ -67,6 +66,8 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
     group->addButton(edit_, 1);
     group->addButton(preview_, 0);
     preview_->setChecked(true);
+    preview_->hide();
+    setPracticing(false);
     connect(group, &QButtonGroup::idClicked, this,
             [this](int mode)
             {
@@ -74,15 +75,15 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
                     modeRequested(mode == 1);
             });
     row->addWidget(mode);
-    more_ = new QToolButton(commands_);
-    more_->setObjectName("documentMore");
-    more_->setPopupMode(QToolButton::InstantPopup);
-    more_->setMenu(new QMenu(more_));
     retranslate();
 }
 
-void WorkspaceHeader::setActions(QAction *create, QAction *save, QAction *undo, QAction *redo,
-                                 const QList<QAction *> &secondary)
+void WorkspaceHeader::setScoreContext(QWidget *controls)
+{
+    layout()->addWidget(controls);
+}
+
+void WorkspaceHeader::setActions(QAction *open, QAction *create, QAction *save, QAction *undo, QAction *redo)
 {
     // The menus own these actions; toolbar state and shortcuts use the same instances.
     const auto add = [this](QAction *action, const char *name)
@@ -93,14 +94,12 @@ void WorkspaceHeader::setActions(QAction *create, QAction *save, QAction *undo, 
         button->setAccessibleName(action->text());
         return button;
     };
-    add(create, "editorNew");
+    add(open, "editorOpen")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    add(create, "editorNew")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     add(save, "editorSave")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     commands_->addSeparator();
     add(undo, "editorUndo");
     add(redo, "editorRedo");
-    for (auto *action : secondary)
-        more_->menu()->addAction(action);
-    commands_->addWidget(more_);
     retranslate();
 }
 
@@ -120,12 +119,15 @@ void WorkspaceHeader::setAuthoring(bool authoring)
     retranslate();
 }
 
+void WorkspaceHeader::setPracticing(bool practicing)
+{
+    edit_->parentWidget()->setVisible(practicing);
+}
+
 void WorkspaceHeader::retranslate()
 {
-    edit_->setText(trText(authoring_ ? "ui.editor.edit_mode" : "ui.product.correction_mode"));
+    edit_->setText(trText("ui.workspace.return_editor"));
     preview_->setText(trText(authoring_ ? "ui.editor.preview_mode" : "ui.product.practice_mode"));
-    more_->setText(trText("ui.editor.more"));
-    more_->setAccessibleName(more_->text());
     const char *state = path_.isEmpty() ? "ui.editor.unsaved"
                         : modified_     ? "ui.editor.modified"
                                         : "ui.editor.saved";
@@ -141,9 +143,7 @@ void WorkspaceHeader::retranslate()
 void WorkspaceHeader::updateTitle()
 {
     const QString fullTitle = titleText_.isEmpty() ? trText("messages.storage.untitled") : titleText_;
-    const int preferredWidth =
-        title_->fontMetrics().horizontalAdvance(fullTitle) + identity_->sizeHint().width() + 16;
-    document_->setFixedWidth(qBound(150, preferredWidth, 420));
+    title_->setMaximumWidth(qBound(1, title_->fontMetrics().horizontalAdvance(fullTitle) + 4, 420));
     title_->setToolTip(fullTitle);
     title_->setText(title_->fontMetrics().elidedText(fullTitle, Qt::ElideRight, title_->width()));
 }

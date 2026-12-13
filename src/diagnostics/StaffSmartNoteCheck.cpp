@@ -442,6 +442,7 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                 check("Production window is ready without rerunning recognition",
                       waitUntil([&] { return !window.isAudioLoading() && !window.isRecognizing(); }));
                 auto *baseView = window.findChild<QGraphicsView *>("scoreView");
+                auto *enterPractice = window.findChild<QAction *>("menuPracticeMode");
                 auto *practiceMode = window.findChild<QPushButton *>("practiceModeButton");
                 auto *correctionMode = window.findChild<QPushButton *>("correctionModeButton");
                 auto *pitchMode = window.findChild<QCheckBox *>("staffPitchDrag");
@@ -467,18 +468,20 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                 auto *save = window.findChild<QAction *>("menuSave");
                 auto *recover = window.findChild<QAction *>("menuRecoverStaffEdits");
                 check("Actual canvas, smart editing controls and command actions exist",
-                      baseView && practiceMode && correctionMode && pitchMode && timingMode && inspector &&
-                          stack && staffScroll && pitch && onset && duration && measureChoice && apply && cancel &&
-                          audition && noteError && play && stop && undo && redo && save && recover);
+                      baseView && enterPractice && practiceMode && correctionMode && pitchMode && timingMode &&
+                          inspector && stack && staffScroll && pitch && onset && duration && measureChoice &&
+                          apply && cancel && audition && noteError && play && stop && undo && redo && save &&
+                          recover);
                 auto *view = static_cast<ScoreView *>(baseView);
                 window.resize(1320, 960);
                 window.show();
-                practiceMode->click();
-                const bool oneClickPractice = practiceMode->isChecked() && !correctionMode->isChecked();
+                enterPractice->trigger();
+                check("The practice menu exposes Return to Editor",
+                      practiceMode->isChecked() && !correctionMode->isChecked() && correctionMode->isVisible());
                 correctionMode->click();
                 QApplication::processEvents();
                 check("Correction mode defaults to position and pitch linkage",
-                      oneClickPractice && correctionMode->isChecked() && !practiceMode->isChecked() &&
+                      correctionMode->isChecked() && !practiceMode->isChecked() &&
                           !window.findChild<QComboBox *>("workspaceMode") && pitchMode->isChecked() &&
                           pitchMode->isEnabled() && timingMode->isChecked() && timingMode->isEnabled());
                 check("Audition explicitly selects the tested Windows MIDI backend",
@@ -635,51 +638,56 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                 QApplication::processEvents();
                 auto *title = window.findChild<QLabel *>("title");
                 auto *identity = window.findChild<QLabel *>("projectIdentity");
-                const QRect viewportBounds(view->viewport()->mapTo(&window, QPoint()), view->viewport()->size());
-                const QRect playBounds(play->mapTo(&window, QPoint()), play->size());
-                const QRect stopBounds(stop->mapTo(&window, QPoint()), stop->size());
-                const QRect titleBounds(title ? title->mapTo(&window, QPoint()) : QPoint(),
-                                        title ? title->size() : QSize());
-                const QRect identityBounds(identity ? identity->mapTo(&window, QPoint()) : QPoint(),
-                                           identity ? identity->size() : QSize());
-                const QRect practiceBounds(practiceMode->mapTo(&window, QPoint()), practiceMode->size());
-                const QRect correctionBounds(correctionMode->mapTo(&window, QPoint()), correctionMode->size());
-                const QRect lyricBounds(lyric ? lyric->mapTo(&window, QPoint()) : QPoint(),
-                                        lyric ? lyric->size() : QSize());
-                const QRect positionBounds(positionSlider ? positionSlider->mapTo(&window, QPoint()) : QPoint(),
-                                           positionSlider ? positionSlider->size() : QSize());
-                const QRect timeBounds(playbackTime ? playbackTime->mapTo(&window, QPoint()) : QPoint(),
-                                       playbackTime ? playbackTime->size() : QSize());
+                check("The score header, transport and lyrics are present",
+                      title && identity && lyric && positionSlider && playbackTime);
+                const auto bounds = [&window](QWidget *widget)
+                { return QRect(widget->mapTo(&window, QPoint()), widget->size()); };
+                const auto visible = [&](QWidget *widget)
+                { return widget->isVisible() && window.rect().contains(bounds(widget)); };
+                const auto viewportBounds = bounds(view->viewport());
+                check("A 1320-by-960 correction window leaves at least 600 pixels for the score and keeps "
+                      "header and transport visible",
+                      window.size() == QSize(1320, 960) && viewportBounds.height() >= 600 && visible(title) &&
+                          visible(identity) && enterPractice->isEnabled() && !practiceMode->isVisible() &&
+                          !correctionMode->isVisible() && !lyric->isVisible() && visible(play) && visible(stop) &&
+                          std::max(bounds(title).bottom(), bounds(identity).bottom()) < viewportBounds.top() &&
+                          visible(positionSlider) && visible(playbackTime) && positionSlider->width() > 0 &&
+                          bounds(positionSlider).right() < bounds(playbackTime).left() &&
+                          std::min(bounds(play).top(), bounds(stop).top()) > viewportBounds.bottom());
+                const int playTop = bounds(play).top();
+                enterPractice->trigger();
+                QApplication::processEvents();
+                const auto lyricBounds = bounds(lyric);
+                const auto positionBounds = bounds(positionSlider);
+                const auto timeBounds = bounds(playbackTime);
                 metrics.insert("compactLayout",
                                QJsonObject{{"windowWidth", window.width()},
                                            {"windowHeight", window.height()},
                                            {"viewportHeight", viewportBounds.height()},
                                            {"viewportTop", viewportBounds.top()},
                                            {"viewportBottom", viewportBounds.bottom()},
-                                           {"playTop", playBounds.top()},
+                                           {"playTop", playTop},
                                            {"lyricLeft", lyricBounds.left()},
                                            {"lyricRight", lyricBounds.right()},
                                            {"positionLeft", positionBounds.left()},
                                            {"positionRight", positionBounds.right()},
                                            {"timeLeft", timeBounds.left()},
                                            {"lyricPositionOverlap", lyricBounds.intersects(positionBounds)}});
-                check("A 1320-by-960 correction window leaves at least 600 pixels for the score and keeps "
-                      "header and transport visible",
-                      window.size() == QSize(1320, 960) && viewportBounds.height() >= 600 && title && identity &&
-                          title->isVisible() && identity->isVisible() && practiceMode->isVisible() &&
-                          correctionMode->isVisible() && play->isVisible() && stop->isVisible() &&
-                          window.rect().contains(titleBounds) && window.rect().contains(identityBounds) &&
-                          window.rect().contains(practiceBounds) && window.rect().contains(correctionBounds) &&
-                          window.rect().contains(playBounds) && window.rect().contains(stopBounds) &&
-                          std::max({titleBounds.bottom(), identityBounds.bottom(), practiceBounds.bottom(),
-                                    correctionBounds.bottom()}) < viewportBounds.top() &&
-                          lyric && positionSlider && playbackTime && lyric->isVisible() &&
-                          positionSlider->isVisible() && playbackTime->isVisible() &&
-                          window.rect().contains(lyricBounds) && window.rect().contains(positionBounds) &&
-                          window.rect().contains(timeBounds) && lyricBounds.width() >= 100 &&
-                          positionBounds.width() > 0 && lyricBounds.right() < positionBounds.left() &&
-                          positionBounds.right() < timeBounds.left() &&
-                          std::min(playBounds.top(), stopBounds.top()) > viewportBounds.bottom());
+                check("Practice keeps Return to Editor in the header and lyrics below the transport",
+                      visible(correctionMode) &&
+                          bounds(correctionMode).bottom() < bounds(view->viewport()).top() && visible(lyric) &&
+                          visible(positionSlider) && visible(playbackTime) && lyricBounds.width() >= 100 &&
+                          positionBounds.width() > 0 && positionBounds.bottom() < lyricBounds.top() &&
+                          positionBounds.right() < timeBounds.left());
+                window.resize(980, 700);
+                QApplication::processEvents();
+                check("The narrow staff practice window keeps the transport and return action accessible",
+                      window.size() == QSize(980, 700) && visible(play) && visible(stop) &&
+                          visible(positionSlider) && visible(playbackTime) && visible(lyric) &&
+                          visible(correctionMode));
+                correctionMode->click();
+                window.resize(1320, 960);
+                QApplication::processEvents();
                 const auto beforeScroll = material(window.project());
                 const int oldMinimumHeight = staffScroll->minimumHeight();
                 const int oldMaximumHeight = staffScroll->maximumHeight();
@@ -771,14 +779,15 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                       invalidKept && playCancelled && material(window.project()) == beforeInvalid &&
                           noteError->text().isEmpty() &&
                           inspectorDisplays(*inspector, window.project(), *otherSelection));
-                practiceMode->click();
+                enterPractice->trigger();
                 clickNote(*view, lowered);
                 const bool practiceReadOnly = practiceMode->isChecked() && !correctionMode->isChecked() &&
                                               inspectorDisplays(*inspector, window.project(), lowered) &&
                                               !pitch->isEnabled() && !apply->isEnabled();
                 const auto beforePlay = material(window.project());
                 play->click();
-                const bool playing = waitUntil([&] { return window.player().isPlaying(); });
+                const bool playing =
+                    waitUntil([&] { return !window.isAudioLoading() && window.player().isPlaying(); });
                 clickNote(*view, *otherSelection);
                 apply->click();
                 const bool playReadOnly = playing && !pitch->isEnabled() && !apply->isEnabled() &&
@@ -1033,7 +1042,7 @@ void runStaffSmartNoteCheck(MainWindow &window, const QCommandLineParser &args, 
                 other.score.title = "Untouched smart-note project B";
                 window.setProject(other);
                 // The distance/chord cases use B's measured raster anchors, not edited user-photo heuristics.
-                practiceMode->click();
+                enterPractice->trigger();
                 correctionMode->click();
                 QApplication::processEvents();
                 view->resetTransform();

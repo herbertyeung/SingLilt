@@ -5,6 +5,7 @@
 
 #include "ClassroomDialog.h"
 #include "MainWindow.h"
+#include "PianoInputPanel.h"
 #include "MenuIcons.h"
 #include "OptionsDialog.h"
 #include "ScoreView.h"
@@ -54,6 +55,14 @@ void MainWindow::createMenus()
         connect(result, &QAction::triggered, this, callback);
         return result;
     };
+    const auto submenu = [this](QMenu *parent, const char *key, const char *name, MenuIcon icon)
+    {
+        auto *result = parent->addMenu(menuIcon(icon), trText(key));
+        result->setObjectName(name);
+        result->menuAction()->setIconVisibleInMenu(true);
+        bindText(result, key, "title");
+        return result;
+    };
     const auto click = [this](const char *name)
     {
         if (busy_ || audioLoading_ || notePreviewLoading_)
@@ -64,26 +73,29 @@ void MainWindow::createMenus()
     auto *file = menu("ui.menu.file", "fileMenu");
     action(file, "ui.menu.new_project", "menuNew", MenuIcon::NewProject, [this] { newProject(); })
         ->setShortcut(QKeySequence::New);
-    action(file, "ui.menu.open_project", "menuOpenProject", MenuIcon::OpenProject,
+    action(file, "ui.workspace.open", "menuOpenProject", MenuIcon::OpenProject,
            [this]
            {
                if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
                    return;
-               const auto path = chooseFile(false, true);
+               const auto path = chooseFile(false);
                if (!path.isEmpty())
                    openFile(path);
            })
         ->setShortcut(QKeySequence::Open);
-    action(file, "ui.menu.open_score", "menuOpenScore", MenuIcon::ImportImage,
-           [this]
-           {
-               const auto path = chooseFile(false);
-               if (!path.isEmpty())
-                   openFile(path);
-           });
-    action(file, "ui.audio_import.import", "menuImportAudio", MenuIcon::ImportAudio,
+    recentProjects_ = submenu(file, "ui.product.recent_projects", "recentProjectsMenu", MenuIcon::Recent);
+    refreshRecentProjects();
+    connect(recentProjects_, &QMenu::aboutToShow, this, &MainWindow::refreshRecentProjects);
+    file->addSeparator();
+    action(file, "ui.button.save", "menuSave", MenuIcon::Save, [this] { save(); })
+        ->setShortcut(QKeySequence::Save);
+    action(file, "ui.menu.save_as", "menuSaveAs", MenuIcon::SaveAs, [this] { save(true); })
+        ->setShortcut(QKeySequence::SaveAs);
+    file->addSeparator();
+    auto *import = submenu(file, "ui.workspace.import", "importMenu", MenuIcon::Import);
+    action(import, "ui.audio_import.import", "menuImportAudio", MenuIcon::ImportAudio,
            [click] { click("importAudio"); });
-    action(file, "ui.staff.import_xml", "menuImportMusicXml", MenuIcon::Score,
+    action(import, "ui.staff.import_xml", "menuImportMusicXml", MenuIcon::Score,
            [this]
            {
                const QString path = QFileDialog::getOpenFileName(this, trText("ui.staff.import_xml"), {},
@@ -91,7 +103,7 @@ void MainWindow::createMenus()
                if (!path.isEmpty())
                    importMusicXml(path);
            });
-    action(file, "ui.staff.import_image", "menuImportStaffImage", MenuIcon::ImportImage,
+    action(import, "ui.staff.import_image", "menuImportStaffImage", MenuIcon::ImportImage,
            [this]
            {
                const QStringList paths = QFileDialog::getOpenFileNames(this, trText("ui.staff.import_image"), {},
@@ -99,48 +111,58 @@ void MainWindow::createMenus()
                if (!paths.isEmpty())
                    importStaffImages(paths);
            });
-    action(file, "ui.header.paste", "menuPaste", MenuIcon::Paste, [click] { click("pasteScore"); });
-    file->addSeparator();
-    action(file, "ui.button.save", "menuSave", MenuIcon::Save, [this] { save(); })
-        ->setShortcut(QKeySequence::Save);
-    action(file, "ui.menu.save_as", "menuSaveAs", MenuIcon::SaveAs, [this] { save(true); })
-        ->setShortcut(QKeySequence::SaveAs);
-    action(file, "ui.editor.recover_draft", "menuRecoverNumberedDraft", MenuIcon::OpenProject,
+    action(file, "ui.editor.recover_draft", "menuRecoverNumberedDraft", MenuIcon::Restore,
            [this] { recoverNumberedDraft(); });
-    action(file, "ui.menu.export_wave", "menuExportWave", MenuIcon::ExportAudio, [this] { exportWaveFile(); });
+    auto *exportMenu = submenu(file, "ui.score_output.export", "exportMenu", MenuIcon::SaveAs);
+    action(exportMenu, "ui.score_output.png", "menuExportScorePng", MenuIcon::ImportImage,
+           [this] { exportScoreFile(ScoreExportFormat::Png); });
+    action(exportMenu, "ui.score_output.pdf", "menuExportScorePdf", MenuIcon::Score,
+           [this] { exportScoreFile(ScoreExportFormat::Pdf); });
+    exportMenu->addSeparator();
+    action(exportMenu, "ui.menu.export_wave", "menuExportWave", MenuIcon::ExportAudio,
+           [this] { exportWaveFile(); });
+    action(file, "ui.score_output.print", "menuPrintScore", MenuIcon::Print, [this] { printScore(); })
+        ->setShortcut(QKeySequence::Print);
     file->addSeparator();
     action(file, "ui.menu.exit", "menuExit", MenuIcon::Exit, [this] { close(); });
-    recentProjects_ = file->addMenu(trText("ui.product.recent_projects"));
-    recentProjects_->setObjectName("recentProjectsMenu");
-    recentProjects_->setIcon(menuIcon(MenuIcon::Recent));
-    recentProjects_->menuAction()->setIconVisibleInMenu(true);
-    bindText(recentProjects_, "ui.product.recent_projects", "title");
-    refreshRecentProjects();
-    connect(recentProjects_, &QMenu::aboutToShow, this, &MainWindow::refreshRecentProjects);
     auto *edit = menu("ui.menu.edit", "editMenu");
     undoAction_ = action(edit, "ui.product.undo", "menuUndo", MenuIcon::Undo, [this] { undoMaterialEdit(); });
     undoAction_->setShortcut(QKeySequence::Undo);
     redoAction_ = action(edit, "ui.product.redo", "menuRedo", MenuIcon::Redo, [this] { redoMaterialEdit(); });
     redoAction_->setShortcut(QKeySequence::Redo);
     edit->addSeparator();
+    action(edit, "ui.header.paste", "menuPaste", MenuIcon::Paste, [click] { click("pasteScore"); });
+    action(edit, "ui.piano.open", "menuPianoPerformance", MenuIcon::Keyboard, [this] { openPianoPerformance(); });
+    action(edit, "ui.editor.insert_previous", "menuInsertNoteBefore", MenuIcon::NewProject,
+           [this] { insertNumberedNoteAdjacent(true); });
+    action(edit, "ui.editor.insert_next", "menuInsertNoteAfter", MenuIcon::NewProject,
+           [this] { insertNumberedNoteAdjacent(false); });
+    action(edit, "ui.editor.pickup", "menuNumberedPickup", MenuIcon::Calibration,
+           [this] { editNumberedPickup(); });
+    auto *pianoEntry = action(edit, "ui.editor.piano_entry", "menuPianoStepEntry", MenuIcon::Keyboard,
+                              [this](bool enabled)
+                              {
+                                  keyboardHost_->useStepMode();
+                                  setStatus(enabled ? "ui.editor.piano_entry_on" : "ui.editor.piano_entry_off");
+                                  displayedScoreView()->setFocus(Qt::OtherFocusReason);
+                              });
+    pianoEntry->setCheckable(true);
+    pianoEntry->setShortcut(QKeySequence(Qt::Key_F4));
+    action(edit, "ui.audio_import.edit_lyrics", "menuLyrics", MenuIcon::Lyrics, [this] { editLyrics(); });
+    action(edit, "ui.menu.repeats", "menuRepeats", MenuIcon::Repeat, [this] { editRepeats(); });
+    edit->addSeparator();
     action(edit, "ui.staff_correction.open", "menuStaffCorrection", MenuIcon::Correction,
            [this] { openStaffCorrection(); });
-    action(edit, "ui.original_playback.recover_edits", "menuRecoverStaffEdits", MenuIcon::OpenProject,
+    action(edit, "ui.original_playback.recover_edits", "menuRecoverStaffEdits", MenuIcon::Restore,
            [this] { recoverStaffEdits(); });
     action(edit, "ui.fidelity.confirm_tempo", "menuConfirmStaffTempo", MenuIcon::Calibration,
            [this] { confirmStaffTempo(); });
-    action(edit, "ui.audio_import.edit_lyrics", "menuLyrics", MenuIcon::Lyrics, [this] { editLyrics(); });
-    action(edit, "ui.menu.repeats", "menuRepeats", MenuIcon::Repeat, [this] { editRepeats(); });
-    action(edit, "ui.option.fit", "menuFit", MenuIcon::FitWidth, [this] { displayedScoreView()->fitWidth(); });
-    action(edit, "ui.staff.staff_view", "menuStaffView", MenuIcon::Score,
-           [this] { setNotationStyle(NotationStyle::Staff); });
-    action(edit, "ui.staff.numbered_view", "menuNumberedView", MenuIcon::Scale,
-           [this] { setNotationStyle(NotationStyle::Numbered); });
     auto *practice = menu("ui.menu.practice", "practiceMenuBar");
-    action(practice, "ui.product.practice_mode", "menuPracticeMode", MenuIcon::Practice,
+    action(practice, "ui.workspace.enter_practice", "menuPracticeMode", MenuIcon::Practice,
            [this] { setCorrectionMode(false); });
-    action(practice, "ui.product.correction_mode", "menuCorrectionMode", MenuIcon::Correction,
+    action(practice, "ui.workspace.return_editor", "menuCorrectionMode", MenuIcon::Correction,
            [this] { setCorrectionMode(true); });
+    practice->addSeparator();
     action(practice, "ui.classroom.open", "menuClassroom", MenuIcon::Classroom, [this] { openClassroom(); });
     action(practice, "ui.menu.ear", "menuEarTraining", MenuIcon::EarTraining,
            [this]
@@ -151,11 +173,7 @@ void MainWindow::createMenus()
            });
     action(practice, "ui.accompaniment.generate", "menuGenerateAccompaniment", MenuIcon::Accompaniment,
            [this] { generatePracticeAccompaniment(); });
-    auto *samples = practice->addMenu(trText("ui.header.samples"));
-    samples->setObjectName("sampleScoresMenu");
-    samples->setIcon(menuIcon(MenuIcon::Samples));
-    samples->menuAction()->setIconVisibleInMenu(true);
-    bindText(samples, "ui.header.samples", "title");
+    auto *samples = submenu(practice, "ui.header.samples", "sampleScoresMenu", MenuIcon::Samples);
     action(samples, "ui.sample.scale", "menuScale", MenuIcon::Scale,
            [this]
            {
@@ -173,7 +191,14 @@ void MainWindow::createMenus()
     action(samples, "ui.sample.intro", "menuIntro", MenuIcon::Score, [this] { openPracticeExample(false); });
     action(samples, "ui.sample.original", "menuOriginal", MenuIcon::ImportImage,
            [this] { openPracticeExample(true); });
-    auto *ai = menu("ui.menu.ai", "aiMenu");
+    auto *view = menu("ui.workspace.view", "viewMenu");
+    action(view, "ui.staff.numbered_view", "menuNumberedView", MenuIcon::NumberedNotation,
+           [this] { setNotationStyle(NotationStyle::Numbered); });
+    action(view, "ui.staff.staff_view", "menuStaffView", MenuIcon::StaffNotation,
+           [this] { setNotationStyle(NotationStyle::Staff); });
+    view->addSeparator();
+    action(view, "ui.option.fit", "menuFit", MenuIcon::FitWidth, [this] { displayedScoreView()->fitWidth(); });
+    auto *ai = menu("ui.workspace.recognition", "aiMenu");
     action(ai, "ui.menu.recognize", "menuRecognize", MenuIcon::Recognize, [this] { startCloudRecognition(); });
     action(ai, "ui.menu.ai_settings", "menuAiSettings", MenuIcon::Settings, [this] { openOptions(3); });
     auto *options = menu("ui.menu.options", "optionsMenu");
@@ -231,6 +256,8 @@ void MainWindow::openOptions(int page)
 
 bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
 {
+    if (!c.classroom && c.score.pickupTicks > 0 && c.score.pickupTicks >= ticksPerBar(c.score))
+        throw SettingsValidationError("optionsCurrentMeterTop", trText("ui.editor.invalid_structure"));
     if (!c.classroom && project_.staffPerformance &&
         (c.score.tonic != project_.score.tonic || c.score.beatsPerBar != project_.score.beatsPerBar ||
          c.score.beatUnit != project_.score.beatUnit))
@@ -338,6 +365,19 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
                                 project_.practiceMix.accompanimentEnabled != c.mix.accompanimentEnabled ||
                                 project_.practiceMix.melodyVolume != c.mix.melodyVolume ||
                                 project_.practiceMix.accompanimentVolume != c.mix.accompanimentVolume;
+        const auto &score = project_.score;
+        const bool performanceChanged = score.versePrograms != c.score.versePrograms ||
+                                        score.baseVelocity != c.score.baseVelocity ||
+                                        score.accentBeats != c.score.accentBeats;
+        std::optional<MaterialState> before;
+        if ((project_.numberedComposition || canReflowNumberedImage() ||
+             (project_.generatedNotation && score.editorMinimumBars > 0 && !project_.staffPerformance)) &&
+            (score.bpm != c.score.bpm || score.tonic != c.score.tonic ||
+             score.beatsPerBar != c.score.beatsPerBar || score.beatUnit != c.score.beatUnit))
+        {
+            before = materialState();
+            before->numberedScore = score;
+        }
         loading_ = true;
         if (project_.staffPerformance && c.score.bpm != project_.score.bpm &&
             project_.processing.value("tempoNeedsConfirmation").toBool())
@@ -377,8 +417,10 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
             combo->setCurrentIndex(combo->findData(program));
         }
         loading_ = false;
-        if (scoreChanged || mixChanged || staffProgramsChanged || c.transpose != player_.transpose() ||
-            c.speed != player_.speed() || s.metronome != old.metronome ||
+        if (before)
+            commitMaterialEdit(*before, "ui.editor.properties");
+        if ((scoreChanged && !before) || performanceChanged || mixChanged || staffProgramsChanged ||
+            c.transpose != player_.transpose() || c.speed != player_.speed() || s.metronome != old.metronome ||
             c.playbackSource != playbackSource_->currentIndex() ||
             c.originalSpeed != findChild<QDoubleSpinBox *>("originalSpeed")->value() ||
             c.originalVolume != findChild<QSlider *>("originalVolume")->value() / 100.0)

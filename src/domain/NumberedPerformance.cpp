@@ -81,8 +81,11 @@ int keyAt(const std::map<std::int64_t, int> &clock, std::int64_t tick, int initi
 }
 } // namespace
 
-StaffPerformance buildNumberedPerformance(Score &score, const std::vector<NumberedSystem> &systems)
+StaffPerformance buildNumberedPerformance(Score &score, const std::vector<NumberedSystem> &systems,
+                                          std::vector<int> *readOnlyReviewMeasures)
 {
+    if (readOnlyReviewMeasures)
+        readOnlyReviewMeasures->clear();
     Score guide = score;
     guide.notes.clear();
     guide.repeats.clear();
@@ -161,6 +164,9 @@ StaffPerformance buildNumberedPerformance(Score &score, const std::vector<Number
                         if (hand == 0)
                             guideIndices[index] = std::size_t(guideIndex);
                         const auto &note = score.notes[index];
+                        const bool linked = hand == 0 && index == column.indices.front();
+                        if (!linked && readOnlyReviewMeasures && note.confidence < NumberedReviewThreshold)
+                            readOnlyReviewMeasures->push_back(measure);
                         const auto afterKey = keyChanges.upper_bound(measureStart + durations[hand]);
                         const int tonic =
                             afterKey == keyChanges.begin() ? score.tonic : std::prev(afterKey)->second.tonic;
@@ -174,7 +180,7 @@ StaffPerformance buildNumberedPerformance(Score &score, const std::vector<Number
                         sounding.durationTicks = column.durationTicks;
                         sounding.midiPitch = pitch;
                         sounding.staff = hand + 1;
-                        sounding.sourceNoteIndex = hand == 0 && index == column.indices.front() ? guideIndex : -1;
+                        sounding.sourceNoteIndex = linked ? guideIndex : -1;
                         sounding.source = note.source;
                         sounding.pageIndex = note.pageIndex;
                         sounding.velocity = score.baseVelocity;

@@ -59,7 +59,8 @@ std::vector<NumberedMeasureSpan> numberedMeasures(const Score &score, const Numb
             if (spec.tonic >= 0)
                 tonic = spec.tonic;
         }
-        const int ticks = ticksPerBar(meter);
+        const int pickup = i == 0 && specs.empty() ? numberedPickupTicks(score) : 0;
+        const int ticks = pickup > 0 ? pickup : ticksPerBar(meter);
         if (ticks <= 0)
             invalidStructure();
         result.push_back({id, tick, tick + ticks, meter.beatsPerBar, meter.beatUnit, tonic, bpm});
@@ -166,8 +167,12 @@ Timeline compositionTimeline(const Score &metadata, const NumberedComposition &c
         {
             const auto beatTicks = ticksPerMetronomeBeat(score);
             const auto barTicks = ticksPerBar(score);
-            for (std::int64_t tick = 0; tick < end; tick += beatTicks)
-                timeline.metronomeBeats.push_back({tick, tick % barTicks == 0});
+            const auto pickup = numberedPickupTicks(score);
+            timeline.metronomeBeats.clear();
+            for (std::int64_t tick = 0; tick < std::min<std::int64_t>(end, pickup); tick += beatTicks)
+                timeline.metronomeBeats.push_back({tick, false});
+            for (std::int64_t tick = pickup; tick < end; tick += beatTicks)
+                timeline.metronomeBeats.push_back({tick, (tick - pickup) % barTicks == 0});
             timeline.durationTicks = end;
         }
         return timeline;
