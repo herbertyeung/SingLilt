@@ -14,13 +14,15 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QTemporaryDir>
-#include <chrono>
-#include <stdexcept>
-#include <thread>
-#ifdef Q_OS_LINUX
+#include <QProcess>
+#ifdef Q_OS_UNIX
 #include <cerrno>
 #include <signal.h>
 #endif
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <thread>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -38,7 +40,11 @@ void writeFixture(const QString &path, const QByteArray &bytes)
 
 QString literal(QString text)
 {
+    #ifdef Q_OS_WIN
     return "'" + text.replace("'", "''") + "'";
+#else
+    return "'" + text.replace("'", "'\"'\"'") + "'";
+#endif
 }
 
 bool processEnded(int processId, const QString &procRoot = "/proc")
@@ -76,8 +82,28 @@ bool processEnded(int processId, const QString &procRoot = "/proc")
     }
     return false;
 #else
-    Q_UNUSED(processId);
-    return true;
+    Q_UNUSED(procRoot);
+    if (processId <= 0)
+        return false;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (elapsed.elapsed() < 3000)
+    {
+        if (::kill(processId, 0) != 0)
+            return errno == ESRCH;
+        QProcess status;
+        status.start("/bin/ps", {"-o", "stat=", "-p", QString::number(processId)});
+        if (!status.waitForFinished(int(std::max<qint64>(0, 3000 - elapsed.elapsed()))))
+        {
+            status.kill();
+            status.waitForFinished(100);
+            return false;
+        }
+        if (status.readAllStandardOutput().trimmed().startsWith('Z'))
+            return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
 #endif
 }
 } // namespace
@@ -136,7 +162,7 @@ QJsonObject checkNativeStaffProcess()
                           "[0])\n";
             writeFixture(scriptPath, script.toUtf8());
             options.engineArgumentsPrefix = {scriptPath};
-#else
+#elif defined(Q_OS_WIN)
             options.engineExecutable =
                 qEnvironmentVariable("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe";
             options.modelPath = root + "/model.gguf";
@@ -164,6 +190,20 @@ QJsonObject checkNativeStaffProcess()
             writeFixture(scriptPath, script.toUtf8());
             options.engineArgumentsPrefix = {"-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                                              "Bypass",     "-File",           scriptPath};
+#else
+            options.engineExecutable = "/bin/sh";
+            options.modelPath = root + "/model.gguf";
+            options.timeoutSeconds = mode == "timeout" ? 5 : 15;
+            const auto scriptPath = root + '/' + mode + ".sh";
+            QString script = "#!/bin/sh\n";
+            if (mode == "cancel" || mode == "timeout")
+                script += "sleep 60 &\nprintf '%s' \"$!\" > " + literal(root + '/' + mode + ".pid.tmp") +
+                          "\nmv " + literal(root + '/' + mode + ".pid.tmp") + " " + literal(root + '/' + mode + ".pid") + "\nwait\n";
+            else if (mode == "nonzero") script += "echo 'native fixture error' >&2\nexit 9\n";
+            else if (mode == "invalid") script += "echo 'invalid notation'\n";
+            else if (mode != "empty") script += "printf '%s' " + literal(notation) + "\n";
+            writeFixture(scriptPath, script.toUtf8());
+            options.engineArgumentsPrefix = {scriptPath};
 #endif
             return options;
         };

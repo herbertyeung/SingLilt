@@ -97,10 +97,8 @@ bool configureDiagnosticSettings(const QStringList &rawArguments)
         }
         if (reportPath.isEmpty())
             return false;
-#ifdef Q_OS_WIN
-        // Diagnostics drive Qt dialog widgets and timers, not the Windows file picker.
+        // Diagnostic timers interact with Qt widgets and cannot drive native file pickers.
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-#endif
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                            QFileInfo(reportPath).absolutePath() + "/settings");

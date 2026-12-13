@@ -15,7 +15,7 @@ def main():
     executable = Path(sys.argv[1]).resolve()
     output = Path(sys.argv[2]).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    directory = executable.parent / "language"
+    directory = (executable.parent.parent / "Resources" if executable.parent.name == "MacOS" else executable.parent) / "language"
     config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
     pack = directory / "fr_FR"
     if pack.exists():
@@ -45,7 +45,8 @@ def main():
 
         run(["--language", "FR-fr", "--version"])
         run(["--language", "fr", "--catalog-check", "--report", str(output / "catalog.json")])
-        run(["--language", "fr_FR", "--language-pack-check", "--audio-backend", "system",
+        backend = "sampled" if sys.platform == "darwin" else "system"
+        run(["--language", "fr_FR", "--language-pack-check", "--audio-backend", backend,
              "--report", str(output / "ui.json")])
         report = json.loads((output / "ui.json").read_text(encoding="utf-8"))
         if not report["passed"] or report["language"] != "fr_FR" or report["menuTitle"] != "Fichier (fixture)":

@@ -41,6 +41,7 @@
 #include <QTabWidget>
 #include <QScrollBar>
 #include <QTextStream>
+#include <QThread>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -129,6 +130,8 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                 });
                     check("A 6/8 count-in starts on a strong beat",
                           clock.countingIn() && pulses == Pulses{{2, true}});
+                    // Model a busy first paint lasting more than 1.5 beat periods at this tempo.
+                    QThread::msleep(350);
                     QTimer::singleShot(4000, &countIn, &QEventLoop::quit);
                     countIn.exec();
                     check("Two compound beats lead into capture and the metronome keeps alternating",
@@ -746,7 +749,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     options.speed = 1.25;
                     options.transpose = 2;
                     auto settings = window.settings_;
-                    settings.audioBackend = 1;
+                    settings.audioBackend = window.player().audioBackend() == AudioBackend::WindowsMidi ? 1 : 0;
                     check("Settings accept the local key and a legal transpose",
                           window.applyOptions(settings, options) && window.player_.speed() == 1.25 &&
                               window.player_.transpose() == 2);

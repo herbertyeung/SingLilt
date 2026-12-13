@@ -126,7 +126,6 @@ class ClassroomDialog final : public QDialog
     bool previewStarting_ = false;
     AppSettings preferences_;
     QPushButton *settingsButton_ = nullptr;
-    double recordStart_ = 0.0;
     QString lastError_;
     QTimer *timer_ = nullptr;
     QComboBox *lessonSelector_ = nullptr, *devices_ = nullptr, *exerciseType_ = nullptr, *difficulty_ = nullptr,

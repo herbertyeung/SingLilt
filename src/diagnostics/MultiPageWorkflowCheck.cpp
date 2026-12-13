@@ -1,3 +1,4 @@
+#include "DiagnosticAudio.h"
 // Multi-page import, navigation, and playback checks.
 // Copyright (c) 2026 Herbert Yeung
 // Author: Herbert Yeung
@@ -505,14 +506,14 @@ class MultiPageWorkflowProbe final : public QObject
     {
         auto &player = window_.player();
         player.pause();
-        check("System MIDI is selected without another audio backend fallback",
-              player.setAudioBackend(AudioBackend::WindowsMidi));
+        check("The platform playback backend is selected explicitly",
+              player.setAudioBackend(diagnosticAudioBackend()));
         auto *autoPage = window_.findChild<QCheckBox *>("staffAutoPage");
         check("Automatic page turning is available", autoPage != nullptr);
         autoPage->setChecked(true);
         window_.setStaffPage((page + 1) % 4);
         player.seek(firstOccurrence(page));
-        check("Actual system-MIDI transport starts", player.play());
+        check("Playback transport starts", player.play());
         automaticPage_ = page;
         elapsed_.restart();
         phase_ = Phase::Playback;

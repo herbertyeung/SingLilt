@@ -30,6 +30,7 @@ class MicrophoneCapture final
     enum class State
     {
         Stopped,
+        AwaitingPermission,
         Starting,
         Running,
         Failed

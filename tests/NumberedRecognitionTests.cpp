@@ -5,6 +5,7 @@
 
 #include "domain/NumberedPerformance.h"
 #include "i18n/LanguageManager.h"
+#include "platform/RuntimePaths.h"
 #include "recognition/CloudRecognizer.h"
 #include "recognition/WindowsOcr.h"
 #include "storage/ProjectStore.h"
@@ -31,7 +32,7 @@
 // Supply deterministic digit OCR boxes; grouping still reads the actual raster.
 namespace singlilt
 {
-OcrText recognizeWindowsText(const QImage &image, const QString &)
+OcrText recognizeText(const QImage &image, const QString &)
 {
     OcrText result;
     if (image.size() != QSize(700, 600))
@@ -40,8 +41,8 @@ OcrText recognizeWindowsText(const QImage &image, const QString &)
         for (int i = 0; i < 8; ++i)
         {
             int left = image.width(), right = -1, top = image.height(), bottom = -1;
-            for (int y = baseline - 29; y <= baseline; ++y)
-                for (int x = 110 + i * 65; x < 138 + i * 65; ++x)
+            for (int y = baseline - 29; y <= baseline && y < image.height(); ++y)
+                for (int x = 110 + i * 65; x < 138 + i * 65 && x < image.width(); ++x)
                     if (qGray(image.pixel(x, y)) < 128)
                     {
                         left = std::min(left, x);
@@ -334,7 +335,14 @@ singlilt::Project cliResult(const QString &executable, const QImage &image, cons
     QProcess process;
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("OPENAI_API_KEY", "fixture");
+#ifdef Q_OS_MACOS
+    // The child uses deployed Qt; inheriting this test's Homebrew plugins loads two Qt copies.
+    environment.remove("QT_PLUGIN_PATH");
+    environment.remove("QT_QPA_PLATFORM_PLUGIN_PATH");
+    environment.insert("QT_QPA_PLATFORM", "cocoa");
+#else
     environment.insert("QT_PLUGIN_PATH", QCoreApplication::libraryPaths().join(QDir::listSeparator()));
+#endif
     process.setProcessEnvironment(environment);
     QEventLoop loop;
     QObject::connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
@@ -375,7 +383,8 @@ int main(int argc, char **argv)
     {
         check(argc > 1, "The recognition regression requires the application executable argument");
         {
-            LanguageManager languages(QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath() + "/language");
+            LanguageManager languages(
+                runtimeResourceDirectory(QFileInfo(QString::fromLocal8Bit(argv[1])).absolutePath()) + "/language");
             check(languages.setLanguage("en_US"), "Load recognition warning translations");
             checkPrintedAccidentals();
             checkPrintedPages();

@@ -1,3 +1,5 @@
+macOS native builds and local distribution are documented in [MACOS.md](MACOS.md). The Windows instructions below remain applicable on Windows.
+
 # Building SingLilt
 
 ## Requirements
@@ -23,7 +25,7 @@ The core target uses the C++ standard library only. It can be built without Qt, 
 pwsh -NoProfile -File scripts/build.ps1 -CoreOnly -Configuration Debug
 ```
 
-On other systems, only this target is supported:
+Outside Windows, Linux and macOS, only the core target is supported:
 
 ```sh
 cmake -S . -B build -DSINGLILT_BUILD_APP=OFF

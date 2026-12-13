@@ -3,6 +3,7 @@
 // Author: Herbert Yeung
 // SPDX-License-Identifier: MIT
 
+#include "platform/FileOpenHandler.h"
 #include "cli/CommandLine.h"
 #include "cli/JsonReport.h"
 #include "cli/ProjectCommands.h"
@@ -18,6 +19,7 @@
 #include <QImageReader>
 #include <QJsonObject>
 #include <QSettings>
+#include <QPointer>
 #include <QSignalBlocker>
 #include <QStyleFactory>
 #include <QTextStream>
@@ -28,6 +30,7 @@ using namespace singlilt;
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    FileOpenHandler nativeDocuments(app);
     app.setOrganizationName("SingLilt");
     app.setApplicationName("SingLilt");
     app.setApplicationVersion(SINGLILT_VERSION);
@@ -86,6 +89,16 @@ int main(int argc, char **argv)
     }
     try
     {
+        if (args.isSet("audio-backend"))
+        {
+            const auto name = args.value("audio-backend");
+            if (name != "sampled" && name != "system")
+                throw std::runtime_error(trText("app.backend_error").toStdString());
+#ifdef Q_OS_MACOS
+            if (name == "system")
+                throw std::runtime_error(trText("messages.audio.windows_required").toStdString());
+#endif
+        }
         ThemeManager themes(app);
         themes.setMode(headless || QSettings::defaultFormat() == QSettings::IniFormat
                            ? ThemeMode::Light
@@ -98,21 +111,21 @@ int main(int argc, char **argv)
         if (args.isSet("audio-backend"))
         {
             const auto name = args.value("audio-backend");
-            if (name != "sampled" && name != "system")
-                throw std::runtime_error(trText("app.backend_error").toStdString());
             const auto backend = name == "system" ? AudioBackend::WindowsMidi : AudioBackend::SampledPiano;
-            window.player().setAudioBackend(backend);
+            if (!window.player().setAudioBackend(backend))
+                throw std::runtime_error(window.player().errorString().toStdString());
             auto *selector = window.findChild<QComboBox *>("audioBackend");
             if (selector)
             {
                 QSignalBlocker blocker(selector);
-                selector->setCurrentIndex(name == "system" ? 1 : 0);
+                selector->setCurrentIndex(selector->findData(name == "system" ? 1 : 0));
             }
         }
         if (!args.positionalArguments().isEmpty())
             window.openFile(args.positionalArguments().first());
         if (args.isSet("gm-soundfont") && !window.player().setGmSoundFontPath(args.value("gm-soundfont")))
             throw std::runtime_error(window.player().errorString().toStdString());
+        nativeDocuments.setHandler([target = QPointer<MainWindow>(&window)](const QString &path) { if (target) target->openFile(path); });
         window.show();
         if (args.isSet("classroom"))
             window.openClassroom();

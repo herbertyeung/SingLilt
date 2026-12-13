@@ -1,3 +1,4 @@
+#include "DiagnosticAudio.h"
 // Staff-note source-anchor correction regressions.
 // Copyright (c) 2026 Herbert Yeung
 // Author: Herbert Yeung
@@ -502,8 +503,8 @@ void runStaffAnchorCorrectionCheck(MainWindow &window, const QCommandLineParser 
                 const auto screenshot = QDir(folder).filePath("anchor-ui-dragged.png");
                 check("Production anchor correction screenshot saves", window.grab().save(screenshot));
                 artifacts.append(screenshot);
-                check("Production playback backend selects Windows MIDI explicitly",
-                      window.player().setAudioBackend(AudioBackend::WindowsMidi));
+                check("Production playback selects the platform backend explicitly",
+                      window.player().setAudioBackend(diagnosticAudioBackend()));
                 play->click();
                 check("Playing the corrected score stays in the editor",
                       waitUntil([&] { return !window.isAudioLoading() && window.player().isPlaying(); }) &&

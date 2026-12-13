@@ -1,3 +1,4 @@
+#include "DiagnosticAudio.h"
 // Language switching and widget-state preservation checks.
 // Copyright (c) 2026 Herbert Yeung
 // Author: Herbert Yeung
@@ -279,11 +280,12 @@ void runLocalizationCheck(MainWindow &window, LanguageManager &languages, const 
                              state->verse = verse->currentIndex();
                              state->programA = programA->currentData().toInt();
                              state->programB = programB->currentData().toInt();
-                             window.player().setAudioBackend(AudioBackend::WindowsMidi);
+                             window.player().setAudioBackend(diagnosticAudioBackend());
                              if (auto *backend = window.findChild<QComboBox *>("audioBackend"))
                              {
                                  QSignalBlocker blocker(backend);
-                                 backend->setCurrentIndex(1);
+                                 backend->setCurrentIndex(backend->findData(
+                                     diagnosticAudioBackend() == AudioBackend::WindowsMidi ? 1 : 0));
                              }
                              state->stage = 1;
                              if (state->report["audioOutputTested"].toBool())

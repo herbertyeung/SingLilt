@@ -503,9 +503,10 @@ void ClassroomDialog::startRecording()
         }
         recording_ = true;
         startedGuide_ = false;
-        recordStart_ = MicrophoneCapture::clockSeconds() + 4.0 * 60.0 / exerciseScore_.bpm / speed_->value();
+        const double recordStart =
+            MicrophoneCapture::clockSeconds() + 4.0 * 60.0 / exerciseScore_.bpm / speed_->value();
         // Retain a release tail so late endings are measurable rather than truncated.
-        session_.record(selectedDevice(), recordStart_, duration + 1.0, latency_->value() / 1000.0);
+        session_.record(selectedDevice(), recordStart, duration + 1.0, latency_->value() / 1000.0);
         results_->setRowCount(0);
         lastResult_.reset();
         summary_->clear();
@@ -586,7 +587,9 @@ void ClassroomDialog::tick()
         }
         return;
     }
-    const double elapsed = snapshot.clockSeconds - recordStart_;
+    if (snapshot.state == PracticeSession::State::Starting)
+        return;
+    const double elapsed = snapshot.clockSeconds - snapshot.recordStartSeconds;
     if (elapsed < 0.0)
     {
         const double beat = 60.0 / exerciseScore_.bpm / speed_->value();
