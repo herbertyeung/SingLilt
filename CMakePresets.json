@@ -85,7 +85,9 @@
         "SingLiltNumberedRecognitionTests",
         "SingLiltLanguageTests",
         "SingLiltMigrationTests",
-        "SingLiltAudioDecoderTests"
+        "SingLiltAudioDecoderTests",
+        "SingLiltRuntimePathsTests",
+        "SingLiltCaptureClockTests"
       ]
     },
     {
@@ -98,7 +100,9 @@
         "SingLiltNumberedRecognitionTests",
         "SingLiltLanguageTests",
         "SingLiltMigrationTests",
-        "SingLiltAudioDecoderTests"
+        "SingLiltAudioDecoderTests",
+        "SingLiltRuntimePathsTests",
+        "SingLiltCaptureClockTests"
       ]
     },
     {

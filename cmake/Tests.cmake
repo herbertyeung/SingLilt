@@ -194,7 +194,7 @@ endif()
 add_executable(SingLiltCaptureClockTests tests/CaptureClockTests.cpp)
 target_include_directories(SingLiltCaptureClockTests PRIVATE src)
 add_test(NAME SingLiltCaptureClock COMMAND SingLiltCaptureClockTests)
-set_tests_properties(SingLiltCaptureClock PROPERTIES LABELS "native" TIMEOUT 15)
+set_tests_properties(SingLiltCaptureClock PROPERTIES LABELS "native;ci" TIMEOUT 15)
 
 if(APPLE)
  add_executable(SingLiltMacMicrophoneLifecycleTests tests/MacMicrophoneLifecycleTests.cpp src/audio/QtMicrophoneCapture.cpp src/i18n/LanguageManager.cpp src/platform/RuntimePaths.cpp)
@@ -230,8 +230,8 @@ add_test(NAME SingLiltNumberedRhythm COMMAND SingLilt --numbered-rhythm-check --
 set_tests_properties(SingLiltNumberedRhythm PROPERTIES LABELS "ci" TIMEOUT 120 RUN_SERIAL TRUE)
 
 if(APPLE)
-    set_tests_properties(SingLiltStaffSmartNote SingLiltNumberedReview PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(SingLiltStaffSmartNote SingLiltNumberedEditor SingLiltNumberedReview
+        SingLiltNumberedRhythm PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 elseif(WIN32)
     set_property(TEST SingLiltNumberedRecognition SingLiltStaffRecognition SingLiltNumberedEditor
         SingLiltNumberedReview SingLiltNumberedRhythm PROPERTY ENVIRONMENT

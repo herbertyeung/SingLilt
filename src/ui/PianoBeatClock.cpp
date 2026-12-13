@@ -23,16 +23,21 @@ void PianoBeatClock::start(const Score &score, bool countIn, bool metronome, std
         timer_.setTimerType(Qt::PreciseTimer);
         timer_.setSingleShot(true);
         QObject::connect(&timer_, &QTimer::timeout, &timer_,
-                         [this, beats, period, metronome, pulse]
+                         [this, beats, period, metronome, pulse, origin = 0.0]() mutable
                          {
-                             // Schedule against the original downbeat; a slow repaint must not accumulate tempo
-                             // drift.
                              const auto now = elapsed_.elapsed();
-                             const auto index = std::max<qint64>(1, std::llround(now / period));
+                             auto index = std::max<qint64>(1, std::llround((now - origin) / period));
                              if (remaining_)
-                                 remaining_ = int(std::max<qint64>(0, beats - index));
+                             {
+                                 // A delayed count-in must still play every cue before capture starts.
+                                 --remaining_;
+                                 index = beats - remaining_;
+                                 if (now - origin > (index + 0.5) * period)
+                                     origin = now - index * period;
+                             }
+                             // Keep the metronome on the same timebase after capture starts.
                              if (remaining_ || metronome)
-                                 timer_.start(std::max(1, int(std::lround((index + 1) * period - now))));
+                                 timer_.start(std::max(1, int(std::lround(origin + (index + 1) * period - now))));
                              pulse(remaining_, index % beats == 0);
                          });
         timer_.start(std::max(1, int(std::lround(period))));
