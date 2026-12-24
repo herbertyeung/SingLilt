@@ -83,6 +83,7 @@ bool MainWindow::startLocalStaffRecognitionPages(std::vector<StaffPageInput> pag
         localStaffPreview_->close();
     if (localStaffTask_.state() != LocalStaffRecognitionTask::State::Idle)
         localStaffTask_.discard();
+    options.inferenceBackend = settings_.inferenceBackend;
     if (!localStaffTask_.startPages(std::move(pages), std::move(label), std::move(options)))
         return false;
     previewLocalStaffResult();

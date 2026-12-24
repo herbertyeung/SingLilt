@@ -397,6 +397,7 @@ void MainWindow::populateAudioImportDialog(const QString &path, QDialog *dialog,
             [this, dialog, path, start, end, bpm, lyrics, recognize, separate, enhance, wholeSong, language, model]
             {
                 AudioTranscriptionOptions options;
+                options.inferenceBackend = settings_.inferenceBackend;
                 options.startSeconds = start->value();
                 options.endSeconds = end->value();
                 options.bpm = bpm->value();

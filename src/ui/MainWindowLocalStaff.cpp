@@ -56,6 +56,7 @@ bool MainWindow::startLocalStaffRecognition(QImage image, QString path, LocalSta
         localStaffPreview_->close();
     if (localStaffTask_.state() != LocalStaffRecognitionTask::State::Idle)
         localStaffTask_.discard();
+    options.inferenceBackend = settings_.inferenceBackend;
     if (!localStaffTask_.start(std::move(image), std::move(path), label, std::move(options)))
         return false;
     previewLocalStaffResult();

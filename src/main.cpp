@@ -10,6 +10,7 @@
 #include "diagnostics/DiagnosticCommands.h"
 #include "i18n/LanguageManager.h"
 #include "settings/LegacyMigration.h"
+#include "recognition/RuntimeModuleDownloader.h"
 #include "ui/MainWindow.h"
 #include "ui/ThemeManager.h"
 #include <QApplication>
@@ -55,6 +56,10 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+#ifdef Q_OS_WIN
+    if (!headless)
+        runtimeModuleStatus();
+#endif
     QSettings languageSettings;
     QString language = headless ? languages.fallbackLanguage()
                                 : languageSettings.value("ui/language", languages.defaultLanguage()).toString();

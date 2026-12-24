@@ -36,6 +36,8 @@ set(NUMBERED_RECOGNITION_FILES
 )
 
 set(APP_FILES
+    src/platform/GpuBackendProbe.h src/platform/GpuBackendProbe.cpp
+    src/recognition/RuntimeModuleDownloader.h src/recognition/RuntimeModuleDownloader.cpp
     src/diagnostics/NumberedRhythmCheck.h src/diagnostics/NumberedRhythmCheck.cpp
     src/diagnostics/NumberedReviewCheck.h src/diagnostics/NumberedReviewCheck.cpp
     src/ui/NumberedVoicePanel.h src/ui/NumberedVoicePanel.cpp

@@ -9,6 +9,7 @@
 
 #include "AudioTranscriber.h"
 #include "VocalSeparator.h"
+#include "RuntimeModuleDownloader.h"
 #include "i18n/LanguageManager.h"
 
 #include <QCoreApplication>
@@ -803,38 +804,35 @@ void writeWhisperWave(const QString &path, const std::vector<float> &samples)
         throw std::runtime_error(file.errorString().toStdString());
 }
 
-void recognizeLyrics(AudioTranscriptionResult &result, const DecodedAudio &audio,
-                     const AudioTranscriptionOptions &options,
-                     const std::shared_ptr<std::atomic_bool> &cancellation,
-                     const AudioTranscriptionProgress &progress)
+bool runWhisper(const QString &executable, const QString &model, const QString &wave, const QString &output,
+                const QString &language, bool gpu, const std::shared_ptr<std::atomic_bool> &cancellation,
+                const AudioTranscriptionProgress &progress)
 {
-    const QString executable = options.whisperExecutable.isEmpty()
-                                   ? runtimeResourceDirectory() + "/tools/whisper/" + helperExecutableName("whisper-cli")
-                                   : options.whisperExecutable;
-    const QString model = options.whisperModel.isEmpty()
-                              ? runtimeResourceDirectory() + "/models/ggml-base.bin"
-                              : options.whisperModel;
-    if (!QFileInfo(executable).isFile() || !QFileInfo(model).isFile())
-        fail("messages.audio_transcription.missing_whisper");
-    checkCancellation(cancellation);
-    QTemporaryDir temporary(QDir::tempPath() + "/singlilt-audio-XXXXXX");
-    if (!temporary.isValid())
-        fail("messages.audio_transcription.temporary_failed");
-    const QString wave = temporary.filePath("selected.wav");
-    const QString output = temporary.filePath("lyrics");
-    writeWhisperWave(wave, audio.samples);
     QProcess process;
     process.setWorkingDirectory(QFileInfo(executable).absolutePath());
     process.setProgram(QFileInfo(executable).absoluteFilePath());
-    process.setArguments({"-m", QFileInfo(model).absoluteFilePath(), "-f", wave, "-l", options.language, "-ng",
-                          "-ojf", "-of", output, "-np", "-pp"});
+    QStringList arguments{"-m", QFileInfo(model).absoluteFilePath(), "-f", wave, "-l", language};
+    // -np disables whisper_log_set diagnostics, including silent fallback to CPU.
+    if (!gpu)
+        arguments.append({"-ng", "-np"});
+    arguments.append({"-ojf", "-of", output, "-pp"});
+    process.setArguments(arguments);
     process.start();
     if (!process.waitForStarted(5000))
+    {
+        if (gpu)
+            return false;
         throw std::runtime_error(
             trText("messages.audio_transcription.whisper_failed").arg(process.errorString()).toStdString());
+    }
     QElapsedTimer timer;
     timer.start();
     QByteArray diagnostic;
+    static const QRegularExpression backendError(
+        R"((ggml|cuda|vulkan|gpu|backend).*?(fail|error|unavailable|not found|no device|cannot)|)"
+        R"((fail|error|unable|no ).*?(ggml|cuda|vulkan|gpu|backend))",
+        QRegularExpression::CaseInsensitiveOption);
+    auto backendFailed = [&] { return gpu && backendError.match(QString::fromUtf8(diagnostic)).hasMatch(); };
     static const QRegularExpression progressExpression(QStringLiteral("progress\\s*=\\s*(\\d+)%"));
     while (!process.waitForFinished(100))
     {
@@ -847,6 +845,12 @@ void recognizeLyrics(AudioTranscriptionResult &result, const DecodedAudio &audio
         }
         const auto chunk = process.readAllStandardError();
         diagnostic.append(chunk);
+        if (backendFailed())
+        {
+            process.kill();
+            process.waitForFinished(5000);
+            return false;
+        }
         if (diagnostic.size() > 16384)
             diagnostic = diagnostic.right(16384);
         process.readAllStandardOutput();
@@ -857,10 +861,52 @@ void recognizeLyrics(AudioTranscriptionResult &result, const DecodedAudio &audio
     }
     checkCancellation(cancellation);
     diagnostic.append(process.readAllStandardError());
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+    const bool failed = process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0;
+    if (gpu)
+        return !failed && !backendFailed();
+    if (failed)
         throw std::runtime_error(trText("messages.audio_transcription.whisper_failed")
                                      .arg(QString::fromUtf8(diagnostic.right(2000)))
                                      .toStdString());
+    return true;
+}
+
+void recognizeLyrics(AudioTranscriptionResult &result, const DecodedAudio &audio,
+                     const AudioTranscriptionOptions &options,
+                     const std::shared_ptr<std::atomic_bool> &cancellation,
+                     const AudioTranscriptionProgress &progress)
+{
+    const QString executable = options.whisperExecutable.isEmpty()
+                                   ? resolveCpuExecutable("tools/whisper/" + helperExecutableName("whisper-cli"))
+                                   : options.whisperExecutable;
+    const QString model = options.whisperModel.isEmpty()
+                              ? resolveToolPath("models/ggml-base.bin")
+                              : options.whisperModel;
+    checkCancellation(cancellation);
+    const auto gpu = options.whisperExecutable.isEmpty() && options.inferenceBackend != 1
+                         ? verifiedWhisperGpuPath()
+                         : QString{};
+    if ((gpu.isEmpty() && !QFileInfo(executable).isFile()) || !QFileInfo(model).isFile())
+        fail("messages.audio_transcription.missing_whisper");
+    checkCancellation(cancellation);
+    QTemporaryDir temporary(QDir::tempPath() + "/singlilt-audio-XXXXXX");
+    if (!temporary.isValid())
+        fail("messages.audio_transcription.temporary_failed");
+    const QString wave = temporary.filePath("selected.wav");
+    const QString output = temporary.filePath("lyrics");
+    writeWhisperWave(wave, audio.samples);
+    if (gpu.isEmpty() || !runWhisper(gpu, model, wave, output, options.language, true, cancellation, progress))
+    {
+        checkCancellation(cancellation);
+        if (!gpu.isEmpty())
+        {
+            result.warnings.append("messages.audio_transcription.gpu_fallback");
+            QFile::remove(output + ".json");
+        }
+        if (!QFileInfo(executable).isFile())
+            fail("messages.audio_transcription.missing_whisper");
+        runWhisper(executable, model, wave, output, options.language, false, cancellation, progress);
+    }
     QFile json(output + ".json");
     if (!json.open(QIODevice::ReadOnly) || json.size() > 16 * 1024 * 1024)
         fail("messages.audio_transcription.invalid_whisper_json");

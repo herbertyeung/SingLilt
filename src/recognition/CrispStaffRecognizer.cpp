@@ -260,9 +260,12 @@ LocalStaffRecognitionResult recognizeCrispStaffPages(const std::vector<StaffPage
                 fail("messages.local_staff.page_pixel_limit");
         }
         const QString runtime = runtimeResourceDirectory() + "/tools/omr-native";
-        const QString executable =
-            options.engineExecutable.isEmpty() ? runtime + "/" + helperExecutableName("crispembed") : options.engineExecutable;
-        const QString model = options.modelPath.isEmpty() ? runtime + "/models/staff.gguf" : options.modelPath;
+        // v0.17.12 has no Windows GPU asset. Keep its bundled CPU arguments.
+        const QString executable = options.engineExecutable.isEmpty()
+                                       ? resolveCpuExecutable("tools/omr-native/" + helperExecutableName("crispembed"))
+                                       : options.engineExecutable;
+        const QString model = options.modelPath.isEmpty() ? resolveToolPath("tools/omr-native/models/staff.gguf")
+                                                          : options.modelPath;
         if (!QFileInfo(executable).isFile())
             fail("messages.local_staff.native_missing");
         if (!QFileInfo(model).isFile())

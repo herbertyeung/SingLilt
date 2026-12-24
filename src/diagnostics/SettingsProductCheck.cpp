@@ -126,6 +126,8 @@ class SettingsProductProbe final : public QObject
 
     void checkOptions(const QString &folder)
     {
+        QSettings().setValue("audio/inferenceBackend", 9);
+        check("Invalid inference preference defaults to Auto", loadAppSettings().inferenceBackend == 0);
         AppSettings stale;
         stale.lessonDirectory = folder + "/removed-lessons";
         stale.gmSoundFontPath = folder + "/removed-gm.sf2";
@@ -153,9 +155,15 @@ class SettingsProductProbe final : public QObject
         auto *buttons = field<QDialogButtonBox>(dialog, "optionsButtons");
         auto *apply = buttons->button(QDialogButtonBox::Apply);
         auto *language = field<QComboBox>(dialog, "optionsLanguage");
+        auto *inference = field<QComboBox>(dialog, "optionsInferenceBackend");
+        check("Inference defaults to Auto and GPU status is visible",
+              inference->currentIndex() == 0 && !field<QLabel>(dialog, "optionsGpuStatus")->text().isEmpty());
+        inference->setCurrentIndex(1);
+        check("CPU disables GPU download", !field<QPushButton>(dialog, "optionsDownloadGpu")->isEnabled());
         language->setCurrentIndex(language->findData(stale.language == "en_US" ? "zh_CN" : "en_US"));
         apply->click();
         check("Unchanged missing optional paths do not block a language change", commits == 1);
+        check("CPU inference survives settings reload", loadAppSettings().inferenceBackend == 1);
         check("Apply retains exact unedited score and mix decimals",
               acceptedContext.score.bpm == original.score.bpm &&
                   acceptedContext.mix.melodyVolume == original.mix.melodyVolume);
@@ -290,10 +298,14 @@ class SettingsProductProbe final : public QObject
         {
             check(QString::fromUtf8(error.what()), false);
         }
+        const auto gpu = runtimeModuleStatus();
         QSaveFile report(args_.value("report"));
         const QByteArray content =
             QJsonDocument(QJsonObject{{"passed", passed_},
                                       {"checks", checks_},
+                                      {"gpu", QJsonObject{{"adapters", gpu.adapters}, {"backend", gpu.backend},
+                                                          {"bytes", gpu.bytes}, {"installed", gpu.installed},
+                                                          {"failed", gpu.failed}}},
                                       {"validation", "local files and bounded GUI; no inference"}})
                 .toJson();
         const bool saved =

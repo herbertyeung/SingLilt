@@ -38,6 +38,7 @@ struct AudioTranscriptionOptions
     QString separatorScript;
     QString separatorModelDirectory;
     QString separatorCacheDirectory;
+    int inferenceBackend = 0; // Auto, CPU, GPU
 };
 
 struct AudioTranscriptionResult

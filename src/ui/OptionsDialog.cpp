@@ -15,6 +15,10 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QFutureWatcher>
+#include <QProgressDialog>
+#include <QtConcurrentRun>
+#include <memory>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -253,6 +257,15 @@ OptionsDialog::OptionsDialog(const AppSettings &s, const OptionsContext &c, QWid
     timeout_ = integer(ai, "ui.dialog.vision_timeout", "visionTimeout", s.vision.timeoutSeconds,
                        VisionConfig::MinTimeoutSeconds, VisionConfig::MaxTimeoutSeconds);
     ai->addRow(caption("ui.options.ai_help"));
+    inference_ = choices(ai, "ui.gpu.inference", "optionsInferenceBackend",
+                         {trText("ui.audio_import.automatic"), "CPU", "GPU"}, s.inferenceBackend);
+    inference_->setItemData(0, QByteArray("ui.audio_import.automatic"), Qt::UserRole + 1);
+    gpuStatus_ = capabilityRow(ai, "ui.gpu.component", "optionsGpuStatus");
+    download_ = new QPushButton;
+    download_->setObjectName("optionsDownloadGpu");
+    ai->addRow(QString{}, download_);
+    connect(download_, &QPushButton::clicked, this, &OptionsDialog::downloadGpu);
+    connect(inference_, &QComboBox::currentIndexChanged, this, &OptionsDialog::refreshCapabilities);
     whisper_ = pathRow(ai, "ui.audio_import.model", "optionsWhisperModel", s.whisperModel, false);
     whisperStatus_ = capabilityRow(ai, "ui.capabilities.whisper", "optionsWhisperStatus");
     lyricLanguage_ = choices(ai, "ui.audio_import.lyric_language", "optionsLyricLanguage",
@@ -395,6 +408,7 @@ bool OptionsDialog::commit()
     s.difficulty = difficulty_->currentIndex();
     s.guide = guide_->currentIndex();
     s.vision = {endpoint_->text().trimmed(), model_->text().trimmed(), key_->text(), timeout_->value()};
+    s.inferenceBackend = inference_->currentIndex();
     s.whisperModel = whisper_->text().trimmed();
     s.lyricLanguage = lyricLanguage_->currentIndex() == 1   ? "zh"
                       : lyricLanguage_->currentIndex() == 2 ? "en"
@@ -499,12 +513,55 @@ void OptionsDialog::showError(const QString &message, const char *fieldName)
     scroll->ensureWidgetVisible(error_);
 }
 
+void OptionsDialog::downloadGpu()
+{
+    auto *dialog = new QProgressDialog(trText("ui.gpu.progress"), trText("ui.button.cancel"), 0, 100, this);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setMinimumDuration(0);
+    auto *watcher = new QFutureWatcher<void>(dialog);
+    auto cancelled = std::make_shared<std::atomic_bool>(false);
+    connect(dialog, &QProgressDialog::canceled, this, [cancelled] { *cancelled = true; });
+    connect(dialog, &QObject::destroyed, [cancelled] { *cancelled = true; });
+    connect(watcher, &QFutureWatcher<void>::progressValueChanged, dialog, &QProgressDialog::setValue);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, dialog] {
+        dialog->deleteLater();
+        download_->setProperty("running", false);
+        refreshCapabilities();
+    });
+    download_->setProperty("running", true);
+    download_->setEnabled(false);
+    dialog->setValue(0);
+    watcher->setFuture(QtConcurrent::run([cancelled](QPromise<void> &promise) {
+        promise.setProgressRange(0, 100);
+        downloadRuntimeModule(*cancelled, [&](int percent) { promise.setProgressValue(percent); });
+    }));
+}
+
 void OptionsDialog::refreshCapabilities()
 {
     auto settings = initial_;
     settings.gmSoundFontPath = gm_->text().trimmed();
     settings.whisperModel = whisper_->text().trimmed();
+    settings.inferenceBackend = inference_->currentIndex();
     const auto status = inspectCapabilities(settings);
+    const auto &gpu = status.gpu;
+    QStringList details;
+    if (!gpu.adapters.isEmpty())
+        details.append(gpu.adapters);
+    if (!gpu.bytes)
+        details.append(gpu.backend.isEmpty() ? trText("ui.gpu.unavailable")
+                                             : trText("ui.gpu.no_build").arg(gpu.backend));
+    else
+    {
+        details.append(trText("ui.gpu.size").arg(gpu.backend).arg(gpu.bytes / 1000000.0, 0, 'f', 1));
+        if (gpu.failed && !gpu.installed)
+            details.append(trText("ui.gpu.failed"));
+    }
+    gpuStatus_->setText(details.join('\n'));
+    gpuStatus_->setProperty("filesPresent", gpu.installed);
+    download_->setText(gpu.installed ? trText("ui.gpu.installed") : trText("ui.gpu.download"));
+    download_->setEnabled(gpu.bytes > 0 && !gpu.installed && settings.inferenceBackend != 1 &&
+                          !download_->property("running").toBool());
     for (const auto &item :
          {std::pair{pianoStatus_, &status.piano}, std::pair{gmStatus_, &status.gm},
           std::pair{whisperStatus_, &status.whisper}, std::pair{separationStatus_, &status.separation}})

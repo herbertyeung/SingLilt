@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "recognition/RuntimeModuleDownloader.h"
 #include <QString>
 #include <QStringList>
 
@@ -25,6 +26,7 @@ struct CapabilityStatus
 {
     CapabilityFileStatus piano;
     CapabilityFileStatus gm;
+    RuntimeModuleStatus gpu;
     CapabilityFileStatus whisper;
     CapabilityFileStatus separation;
 };

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 add_custom_command(TARGET SingLilt POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/runtime-modules.json" "$<TARGET_FILE_DIR:SingLilt>"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/language" "$<TARGET_FILE_DIR:SingLilt>/language"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:SingLilt>/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses" "$<TARGET_FILE_DIR:SingLilt>/licenses"
@@ -43,7 +44,7 @@ file(WRITE "${CMAKE_BINARY_DIR}/linux-qt.conf" "[Paths]\nPrefix=qt\nLibraries=li
 install(FILES "${CMAKE_BINARY_DIR}/linux-qt.conf" DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt" RENAME qt.conf)
 install(FILES licenses/LGPL-3.0-only.txt licenses/GPL-3.0-only.txt DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt/qt/licenses")
 install(DIRECTORY language assets licenses DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt")
-install(FILES README.md THIRD_PARTY_NOTICES.md LICENSE DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt")
+install(FILES runtime-modules.json README.md THIRD_PARTY_NOTICES.md LICENSE DESTINATION "${CMAKE_INSTALL_LIBDIR}/singlilt")
 file(RELATIVE_PATH SINGLILT_BIN_TO_LIB "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
 configure_file(packaging/linux/singlilt.in "${CMAKE_BINARY_DIR}/singlilt" @ONLY)
 install(PROGRAMS "${CMAKE_BINARY_DIR}/singlilt" DESTINATION "${CMAKE_INSTALL_BINDIR}")

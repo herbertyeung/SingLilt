@@ -1,4 +1,13 @@
 {
+  "ui.gpu.inference": "Inference backend",
+  "ui.gpu.component": "Whisper GPU runtime",
+  "ui.gpu.progress": "Downloading and verifying GPU components…",
+  "ui.gpu.download": "Download GPU components",
+  "ui.gpu.installed": "Installed",
+  "ui.gpu.size": "%1 · %2 MB",
+  "ui.gpu.unavailable": "No supported GPU detected. Using CPU.",
+  "ui.gpu.no_build": "No %1 build available. Using CPU.",
+  "ui.gpu.failed": "Download or verification failed. Using CPU. Retry the download.",
   "ui.capabilities.piano": "Sampled piano files",
   "ui.capabilities.gm": "GM instrument bank",
   "ui.capabilities.whisper": "Local lyric recognition files",

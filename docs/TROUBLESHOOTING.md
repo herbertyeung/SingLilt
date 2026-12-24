@@ -14,7 +14,7 @@
 
 ## 缺少人声分离或歌词组件
 
-core 版不包含这两项运行时。开发构建可运行 `scripts/setup.ps1 -WithAnalysis`，再重新构建和生成 full 包。模型路径在选项中检查，识别过程不会自动联网补下载。
+Windows core 版含 CPU 歌词识别引擎与模型。识别已分离的人声时请关闭人声分离。分离组件随 full 版提供。开发构建可运行 `scripts/setup.ps1 -WithAnalysis`，再重新构建和生成 full 包。模型路径在选项中检查，识别过程不会自动联网补下载。
 
 ## 麦克风没有输入
 

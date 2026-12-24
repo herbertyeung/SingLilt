@@ -3,10 +3,26 @@
 ## 启动
 
 开发构建入口固定为`build/bin/Release/SingLilt.exe`；便携发布包入口为程序目录中的`SingLilt.exe`。
-直接双击EXE，整体保留同目录DLL、platforms和assets；完整分析包还包含tools和models。
+直接双击EXE，整体保留同目录DLL、platforms和assets；同时保留 tools 和 models 目录。
 生成仍复用根目录的build，不创建另一套构建树。Debug和各验证目录不是日常入口。
 旧版本备份位于build/backups/executables；原来的两个CMD启动脚本已移除。
 帮助菜单只保留「关于」：显示程序版本、唱歌教学与练习功能介绍、作者 Herbert Yeung 和 Copyright。不展示程序入口路径，也不放「打开程序目录」。音频导入统一从文件菜单进入。
+
+## Windows 按需下载 GPU 组件
+
+在「选项 → AI → 推理后端」查看显卡、可用后端和下载大小。默认「自动」会使用已安装的匹配组件。选择「GPU」后点击「下载 GPU 组件」，完成后即可识别歌词。选择「CPU」可停用加速。安装独立于选项的保存，取消下载会清理临时文件。识别过程中不会发起下载。
+
+Windows x64 的 core 和 full 安装包都提供 CPU 版 Whisper 和基础模型。NVIDIA 设备使用 whisper.cpp v1.8.3 的 CUDA 12.4 包（约 460 MB），需要兼容的驱动。AMD、Intel 等设备可检测 Vulkan，但该版本的官方发布中没有 Windows Vulkan 分包。缺少匹配组件、下载失败或文件缺失时使用 CPU。GPU 启动或初始化失败会用 CPU 重试一次，结果中会有提示。
+
+CrispEmbed v0.17.12 的 CLI 支持 `--gpu-backend`，但官方 Windows x86_64 包只含 CPU 后端。五线谱 OMR 使用 CPU。待上游提供可验证的 Windows GPU 包后，再接入对应开关。[CrispEmbed 发布页](https://github.com/CrispStrobe/CrispEmbed/releases/tag/v0.17.12)
+
+### 离线安装
+
+1. 在联网机器下载[官方 CUDA 压缩包](https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.3/whisper-cublas-12.4.0-bin-x64.zip)。用 PowerShell 的 `Get-FileHash` 核对安装目录 `runtime-modules.json` 中的 SHA256。
+2. 在离线机器上创建 `%LOCALAPPDATA%\SingLilt\runtime-modules`，将完整 ZIP 复制到该目录并命名为 `whisper-cuda.zip`。
+3. 在目标机器打开「选项 → AI」，点击「下载 GPU 组件」。应用优先读取本地 ZIP，核验 SHA256，提取并校验所需文件，写入 `tools/whisper-gpu` 和 `whisper-cuda.installed`，然后删除 ZIP。校验失败会删除损坏的 ZIP，请重新复制。看到「已安装」即可使用。
+
+如需重装，关闭应用后删除该目录下的 `whisper-cuda.installed`，重新下载或离线安装。显式指定的程序及模型路径优先。默认模型先查找模组目录内的 `models/ggml-base.bin` 和 `tools/omr-native/models/staff.gguf`，再查找安装目录，两种 Whisper 后端共用同一模型。
 
 ## 功能入口
 
