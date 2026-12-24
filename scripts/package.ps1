@@ -91,6 +91,13 @@ if (-not $MsvcRuntimeDirectory) {
 $crtFiles = @('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
               'vcruntime140.dll', 'vcruntime140_1.dll')
 foreach ($file in $crtFiles) { Copy-PackageFile (Join-Path $MsvcRuntimeDirectory $file) $file }
+# Both Whisper builds import the x64 OpenMP redistributable alongside the CRT.
+$openmp = Join-Path $MsvcRuntimeDirectory 'vcomp140.dll'
+if (-not (Test-Path -LiteralPath $openmp -PathType Leaf)) {
+    $crtDirectory = Get-Item -LiteralPath $MsvcRuntimeDirectory
+    $openmp = Join-Path $crtDirectory.Parent.FullName ($crtDirectory.Name -replace '\.CRT$', '.OpenMP') 'vcomp140.dll'
+}
+Copy-PackageFile $openmp 'vcomp140.dll'
 foreach ($folder in 'platforms', 'imageformats', 'styles', 'tls', 'networkinformation', 'generic', 'multimedia') {
     $source = Join-Path $runtime $folder
     if (Test-Path -LiteralPath $source) { Copy-PackageDirectory $source $folder }

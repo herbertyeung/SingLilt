@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTemporaryDir>
@@ -811,6 +812,12 @@ bool runWhisper(const QString &executable, const QString &model, const QString &
     QProcess process;
     process.setWorkingDirectory(QFileInfo(executable).absolutePath());
     process.setProgram(QFileInfo(executable).absoluteFilePath());
+#ifdef Q_OS_WIN
+    // CPU and downloaded CUDA helpers share the app-local MSVC and OpenMP redistributables.
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("PATH", QDir::toNativeSeparators(runtimeResourceDirectory()) + ";" + environment.value("PATH"));
+    process.setProcessEnvironment(environment);
+#endif
     QStringList arguments{"-m", QFileInfo(model).absoluteFilePath(), "-f", wave, "-l", language};
     // -np disables whisper_log_set diagnostics, including silent fallback to CPU.
     if (!gpu)
