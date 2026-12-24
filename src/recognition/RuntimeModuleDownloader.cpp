@@ -193,7 +193,8 @@ bool install(const Module &module, const QString &root, const std::atomic_bool &
     QFile archive(root + "/" + module.id() + ".zip");
     if (QFileInfo(archive).isSymLink())
         return false;
-    if (archive.exists())
+    const bool offline = archive.exists();
+    if (offline)
     {
         if (archive.size() != module.size() ||
             !matches(archive, module.entry["sha256"].toString().toLatin1(), cancelled))
@@ -207,6 +208,11 @@ bool install(const Module &module, const QString &root, const std::atomic_bool &
     else if (!fetch(module, archive.fileName(), cancelled, progress))
         return false;
 
+    // Keep a manually supplied ZIP available for an offline retry after cancellation.
+    const auto cleanup = qScopeGuard([&] {
+        if (!offline)
+            archive.remove();
+    });
     QTemporaryDir staging(root + "/staging-XXXXXX");
     if (!staging.isValid() || cancelled)
         return false;
@@ -262,7 +268,8 @@ bool install(const Module &module, const QString &root, const std::atomic_bool &
             backup.setAutoRemove(false);
         return false;
     }
-    archive.remove();
+    if (offline)
+        archive.remove();
     return true;
 }
 } // namespace
