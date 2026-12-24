@@ -6,7 +6,7 @@ macOS native builds and local distribution are documented in [MACOS.md](MACOS.md
 
 The desktop app targets Windows 10/11 x64. The maintained local build uses Visual Studio 2026, the Desktop development with C++ workload, a Windows SDK, CMake 3.30+, PowerShell 7 and Python 3.12+.
 
-`setup.ps1` downloads Qt 6.8.3, FluidSynth, the piano/GM sound banks and the native OMR runtime into `build/_deps`. Audio separation and lyric transcription are optional and require `-WithAnalysis`. Recognition itself does not download components.
+`setup.ps1` downloads Qt 6.8.3, FluidSynth, the piano/GM sound banks and the CPU OMR and Whisper runtimes with their models into `build/_deps`. Audio separation requires `-WithAnalysis`. Both Windows editions include the CPU fallback. GPU downloads are opt-in under Options → AI. Recognition itself does not download components.
 
 ```powershell
 pwsh -NoProfile -File scripts/setup.ps1 -SkipBuild

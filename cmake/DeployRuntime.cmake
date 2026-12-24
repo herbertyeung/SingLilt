@@ -16,6 +16,7 @@ add_custom_command(TARGET SingLilt POST_BUILD
     COMMAND Qt6::windeployqt "--$<LOWER_CASE:$<CONFIG>>"
         --no-translations --no-opengl-sw --no-system-d3d-compiler
         "$<TARGET_FILE:SingLilt>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/runtime-modules.json" "$<TARGET_FILE_DIR:SingLilt>"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/language" "$<TARGET_FILE_DIR:SingLilt>/language"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:SingLilt>/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses" "$<TARGET_FILE_DIR:SingLilt>/licenses"

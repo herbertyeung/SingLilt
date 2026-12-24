@@ -91,6 +91,13 @@ if (-not $MsvcRuntimeDirectory) {
 $crtFiles = @('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
               'vcruntime140.dll', 'vcruntime140_1.dll')
 foreach ($file in $crtFiles) { Copy-PackageFile (Join-Path $MsvcRuntimeDirectory $file) $file }
+# Both Whisper builds import the x64 OpenMP redistributable alongside the CRT.
+$openmp = Join-Path $MsvcRuntimeDirectory 'vcomp140.dll'
+if (-not (Test-Path -LiteralPath $openmp -PathType Leaf)) {
+    $crtDirectory = Get-Item -LiteralPath $MsvcRuntimeDirectory
+    $openmp = Join-Path $crtDirectory.Parent.FullName ($crtDirectory.Name -replace '\.CRT$', '.OpenMP') 'vcomp140.dll'
+}
+Copy-PackageFile $openmp 'vcomp140.dll'
 foreach ($folder in 'platforms', 'imageformats', 'styles', 'tls', 'networkinformation', 'generic', 'multimedia') {
     $source = Join-Path $runtime $folder
     if (Test-Path -LiteralPath $source) { Copy-PackageDirectory $source $folder }
@@ -101,6 +108,7 @@ foreach ($required in (@('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Netw
     if (-not (Test-Path -LiteralPath (Join-Path $staging $required))) { throw "Runtime deployment is incomplete: $required" }
 }
 Copy-PackageDirectory (Join-Path $root 'assets') 'assets'
+Copy-PackageFile (Join-Path $runtime 'runtime-modules.json') 'runtime-modules.json'
 Copy-PackageDirectory (Join-Path $runtime 'language') 'language'
 if ($SampleProject) {
     Copy-PackageFile $SampleProject 'assets/staff-samples/user-native.jpp'
@@ -125,16 +133,17 @@ foreach ($file in 'QUICK_START.md', 'OPTIONS.md', 'PROJECT_FORMAT.md', 'COURSES.
 }
 Copy-PackageFile (Join-Path $root 'resources/branding/singlilt.ico') 'SingLilt.ico'
 
+# Both editions need a CPU fallback. Never collect a GPU runtime from a development build.
+foreach ($file in 'whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll') {
+    Copy-PackageFile (Join-Path $runtime "tools/whisper/$file") "tools/whisper/$file"
+}
+Copy-PackageFile (Join-Path $runtime 'models/ggml-base.bin') 'models/ggml-base.bin'
 if ($IncludeAnalysis) {
-    foreach ($required in 'tools/whisper/whisper-cli.exe', 'models/ggml-base.bin',
-                          'tools/separation/python/python.exe', 'tools/separation/separate_vocals.py',
+    foreach ($required in 'tools/separation/python/python.exe', 'tools/separation/separate_vocals.py',
                           'tools/separation/models/model.json') {
         if (-not (Test-Path -LiteralPath (Join-Path $runtime $required))) { throw "Analysis deployment is incomplete: $required" }
     }
-    foreach ($folder in 'tools/whisper', 'tools/separation') {
-        Copy-PackageDirectory (Join-Path $runtime $folder) $folder
-    }
-    Copy-PackageDirectory (Join-Path $runtime 'models') 'models'
+    Copy-PackageDirectory (Join-Path $runtime 'tools/separation') 'tools/separation'
 }
 
 $files = @(Get-ChildItem -LiteralPath $staging -Recurse -File | Sort-Object FullName | ForEach-Object {

@@ -25,8 +25,8 @@ if (-not (Test-Path "$qt/bin/qmake.exe")) {
 & "$PSScriptRoot/setup-soundfonts.ps1"
 & "$PSScriptRoot/setup-gm-soundfont.ps1"
 & "$PSScriptRoot/setup-native-staff-omr.ps1"
+& "$PSScriptRoot/setup-audio.ps1"
 if ($WithAnalysis) {
-    & "$PSScriptRoot/setup-audio.ps1"
     & "$PSScriptRoot/setup-separation.ps1"
 }
 if (-not $SkipBuild) {

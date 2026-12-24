@@ -201,6 +201,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
     const auto staffOptions = [&args]
     {
         LocalStaffRecognitionOptions options;
+        options.inferenceBackend = loadAppSettings().inferenceBackend;
         const auto engine = args.value("staff-engine");
         if (engine != "crisp")
             throw std::runtime_error(trText("messages.local_staff.invalid_options").toStdString());
@@ -330,6 +331,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
     if (args.isSet("transcribe-audio"))
     {
         AudioTranscriptionOptions options;
+        options.inferenceBackend = loadAppSettings().inferenceBackend;
         options.startSeconds = numericOption(args, "audio-start", 0, 1200);
         options.endSeconds = numericOption(args, "audio-end", 0.1, 1200);
         options.bpm = numericOption(args, "audio-bpm", 0, 400);

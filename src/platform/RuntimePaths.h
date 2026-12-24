@@ -19,5 +19,9 @@ inline constexpr char SeparatorPythonPath[] = "/tools/separation/python/bin/pyth
 
 QString runtimeResourceDirectory(const QString &executableDirectory);
 QString runtimeResourceDirectory();
+QString runtimeModuleDirectory();
+QString resolveToolPath(const QString &relativePath);
+// CPU tools have no downloadable variants. Only accept a verified mirror of the installed runtime.
+QString resolveCpuExecutable(const QString &relativePath);
 QString helperExecutableName(const QString &baseName);
 } // namespace singlilt

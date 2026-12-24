@@ -1,4 +1,5 @@
 {
+  "messages.audio_transcription.gpu_fallback": "GPU 歌词识别失败，已使用 CPU 重试。",
   "ui.audio_import.import": "导入 MP3 / WAV…",
   "ui.audio_import.edit_lyrics": "编辑 / 导入歌词…",
   "ui.audio_import.synthesized": "简谱与伴奏",

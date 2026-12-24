@@ -48,6 +48,7 @@ struct AppSettings
     int guide = 0;
     VisionConfig vision;
     QString whisperModel;
+    int inferenceBackend = 0; // Auto, CPU, GPU
     QString lyricLanguage = "auto";
     bool separateVocals = true;
     bool recognizeLyrics = true;

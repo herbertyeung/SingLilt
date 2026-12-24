@@ -9,6 +9,7 @@
 #include <functional>
 
 class QTabWidget;
+class QPushButton;
 class QFormLayout;
 class QLineEdit;
 class QComboBox;
@@ -31,6 +32,7 @@ class OptionsDialog final : public QDialog
   private:
     void retranslate();
     void refreshCapabilities();
+    void downloadGpu();
     void showError(const QString &message, const char *field = nullptr);
     bool commit();
     QLineEdit *pathRow(QFormLayout *form, const char *key, const char *name, const QString &path, bool directory);
@@ -38,6 +40,9 @@ class OptionsDialog final : public QDialog
     OptionsContext context_;
     QTabWidget *tabs_;
     QLabel *error_;
+    QLabel *gpuStatus_;
+    QComboBox *inference_;
+    QPushButton *download_;
     QFormLayout *errorForm_ = nullptr;
     QLabel *pianoStatus_, *gmStatus_, *whisperStatus_, *separationStatus_;
     QComboBox *language_, *theme_, *backend_, *devices_, *difficulty_, *guide_, *lyricLanguage_, *source_,

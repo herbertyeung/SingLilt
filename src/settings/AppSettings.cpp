@@ -114,6 +114,9 @@ AppSettings loadAppSettings()
     s.vision.model = store.value("vision/model", s.vision.model).toString();
     s.vision.timeoutSeconds = store.value("vision/timeoutSeconds", s.vision.timeoutSeconds).toInt();
     s.vision.apiKey = qEnvironmentVariable("OPENAI_API_KEY");
+    s.inferenceBackend = store.value("audio/inferenceBackend", 0).toInt();
+    if (s.inferenceBackend < 0 || s.inferenceBackend > 2)
+        s.inferenceBackend = 0;
     s.whisperModel = store.value("audio/whisperModel").toString();
     s.lyricLanguage = store.value("audio/lyricLanguage", "auto").toString();
     s.separateVocals = store.value("audio/separateVocals", true).toBool();
@@ -129,6 +132,7 @@ void validateAppSettings(const AppSettings &s, const AppSettings *previous)
                      s.themeMode == ThemeMode::Dark,
                  "optionsTheme", "messages.options.invalid");
     requireField(s.audioBackend == 0 || s.audioBackend == 1, "optionsAudioBackend", "messages.options.invalid");
+    requireField(range(s.inferenceBackend, 0, 2), "optionsInferenceBackend", "messages.options.invalid");
     requireField(range(s.melodyVolume, 0, 1), "optionsMelodyVolume", "messages.options.invalid");
     requireField(range(s.accompanimentVolume, 0, 1), "optionsAccompanimentVolume", "messages.options.invalid");
     requireField(range(s.originalVolume, 0, 1), "optionsOriginalVolume", "messages.options.invalid");
@@ -225,6 +229,7 @@ void saveAppSettings(const AppSettings &s, const AppSettings *previous)
     store.setValue("vision/endpoint", s.vision.endpoint.trimmed());
     store.setValue("vision/model", s.vision.model.trimmed());
     store.setValue("vision/timeoutSeconds", s.vision.timeoutSeconds);
+    store.setValue("audio/inferenceBackend", s.inferenceBackend);
     store.setValue("audio/whisperModel", s.whisperModel);
     store.setValue("audio/lyricLanguage", s.lyricLanguage);
     store.setValue("audio/separateVocals", s.separateVocals);

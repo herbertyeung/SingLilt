@@ -20,6 +20,7 @@ struct LocalStaffRecognitionOptions
     int timeoutSeconds = 180;
     std::size_t primaryTrackIndex = std::numeric_limits<std::size_t>::max();
     QStringList engineArgumentsPrefix;
+    int inferenceBackend = 0; // Auto, CPU, GPU
 };
 
 struct LocalStaffRecognitionResult

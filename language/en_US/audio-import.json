@@ -1,4 +1,5 @@
 {
+  "messages.audio_transcription.gpu_fallback": "GPU lyric recognition failed. Retried with CPU.",
   "ui.audio_import.import": "Import MP3 / WAV…",
   "ui.audio_import.edit_lyrics": "Edit / import lyrics…",
   "ui.audio_import.synthesized": "Score + accompaniment",

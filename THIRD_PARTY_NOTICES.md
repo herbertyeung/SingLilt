@@ -36,6 +36,7 @@ aqtinstall 3.3.0 is a build-time download tool only (MIT license); its Python de
 ## Local audio analysis (0.7.0)
 - Audio decoding uses Windows Media Foundation; original playback uses Windows MCI. No system audio samples or source songs are redistributed.
 - whisper.cpp1.8.3 official Windows x64 CPU runtime, MIT license, dynamically separate command-line process. Source: https://github.com/ggml-org/whisper.cpp/tree/v1.8.3 ; notices in licenses/whisper/.
+- Optional Windows GPU runtime downloaded directly from [whisper.cpp v1.8.3](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.3), asset `whisper-cublas-12.4.0-bin-x64.zip`. Whisper and ggml use the MIT license. NVIDIA CUDA Runtime, cuBLAS and NVRTC are subject to the [NVIDIA CUDA Toolkit 12.4 license](https://docs.nvidia.com/cuda/archive/12.4.0/eula/index.html). SDL2 uses the [zlib license](https://www.libsdl.org/license.php). The package manifest pins the upstream archive and individual extracted files.
 - Multilingual Whisper base weights (147951465bytes), corresponding OpenAI Whisper MIT terms in licenses/whisper/MODEL-LICENSE.txt. Model SHA25660ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe.
 - Runtime archive SHA256d824b1e37599f882b396e73f1ee0bfd5d0529f700314c48311dcbd00b803321d; fixed URLs and hash checks are in scripts/setup-audio.ps1. Audio and lyric inference are local; no paid/cloud request is needed.
 - Local generated scale WAV and Windows SAPI speech are integration fixtures, not recorded singing reference material.

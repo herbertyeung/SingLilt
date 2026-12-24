@@ -5,6 +5,7 @@ add_custom_command(TARGET SingLilt POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/PlugIns/platforms"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
     "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/PlugIns/platforms"
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/runtime-modules.json" "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/Resources"
  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/language" "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/Resources/language"
  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/Resources/assets"
  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses" "$<TARGET_BUNDLE_CONTENT_DIR:SingLilt>/Resources/licenses"

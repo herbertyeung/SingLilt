@@ -62,8 +62,12 @@ QString systemGmPath()
 CapabilityFileStatus whisperStatus(const QString &directory, const QString &executable, const QString &model)
 {
     CapabilityFileStatus status;
-    checkFile(status, executable.isEmpty() ? directory + "/tools/whisper/" + helperExecutableName("whisper-cli") : executable);
-    checkFile(status, model.isEmpty() ? directory + "/models/ggml-base.bin" : model);
+    auto resolve = [&](const QString &path) {
+        return directory == runtimeResourceDirectory() ? resolveToolPath(path) : directory + "/" + path;
+    };
+    checkFile(status, executable.isEmpty() ? resolve("tools/whisper/" + helperExecutableName("whisper-cli"))
+                                           : executable);
+    checkFile(status, model.isEmpty() ? resolve("models/ggml-base.bin") : model);
     return status;
 }
 
@@ -126,6 +130,7 @@ CapabilityStatus inspectCapabilities(const AppSettings &settings, const QString 
         gm = QFileInfo(bundled).isFile() ? bundled : systemGmPath();
     }
     checkFile(status.gm, gm);
+    status.gpu = runtimeModuleStatus();
     status.whisper = whisperStatus(directory, {}, settings.whisperModel);
     status.separation = separationStatus(directory, {}, {}, {});
     return status;
