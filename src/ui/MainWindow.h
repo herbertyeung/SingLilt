@@ -29,8 +29,6 @@ class QCheckBox;
 class QPlainTextEdit;
 class QCloseEvent;
 class QVBoxLayout;
-class QApplication;
-class QCommandLineParser;
 class QAction;
 class QMenu;
 class QTimer;
@@ -130,6 +128,83 @@ class MainWindow : public QMainWindow
         return settings_;
     }
 
+    MaterialSelection materialSelection() const;
+    bool numberedEditorActive() const;
+    std::vector<NumberedMeasureSpan> numberedEditorMeasures(const Score &score) const;
+    bool canReflowNumberedImage() const;
+    void setNumberedImageReflow(bool enabled);
+    void setCorrectionMode(bool correction);
+    void selectNote(int index, bool seek = true);
+    void selectNumberedInput(std::int64_t tick);
+    bool selectNumberedVoice(int id);
+    void inputNumberedPitch(int degree, int octave, int accidental);
+    void inputImageNumberedPitch(int degree, int octave, int accidental);
+    void applyNumberedMetadata(Score score);
+    NumberedComposition currentNumberedComposition() const;
+    static void namePianoVoices(NumberedComposition &composition, int firstNewId);
+    bool commitNumberedComposition(Score score, NumberedComposition composition, int active, int selection,
+                                   const char *key);
+    bool importPianoTake(Score score, NumberedComposition composition);
+    bool resolveNoteDraft();
+    void updateNote();
+    void refreshNotationControls();
+    void rebuild(bool preservePosition, bool renderNotation = true, std::optional<int> transpose = std::nullopt);
+    void editRepeats();
+    bool confirmDiscard();
+    void undoMaterialEdit();
+    void redoMaterialEdit();
+
+    AccompanimentPlan activeAccompanimentPlan() const;
+    void seekPracticeTick(std::int64_t tick);
+    void togglePlayback();
+    void updatePlayback();
+
+    QPushButton *button(const char *key, QBoxLayout *layout);
+    QCheckBox *checkBox(const char *key);
+    void bindText(QObject *object, const char *key, const char *property = "text");
+    void setStatus(const char *key, const QStringList &arguments = {});
+    void setStatusMessage(const QString &message);
+
+    ScoreView *scoreView() const
+    {
+        return view_;
+    }
+    const NumberedScoreLayout &numberedLayout() const
+    {
+        return numberedLayout_;
+    }
+    int inputDuration() const
+    {
+        return inputDuration_;
+    }
+    int inputOctave() const
+    {
+        return inputOctave_;
+    }
+    int playingVerse() const
+    {
+        return playingVerse_;
+    }
+    const QString &statusSource() const
+    {
+        return statusSource_;
+    }
+    LanguageManager &languages()
+    {
+        return languageManager_;
+    }
+    ThemeManager &themes()
+    {
+        return themes_;
+    }
+
+    bool preparePianoAudio();
+    bool canRecordPiano() const;
+    void setPianoCaptureActive(bool active);
+    void stopPlayback();
+    void setLocalRecognitionBusy(bool busy);
+    void attachClassroom(ClassroomDialog &dialog);
+
   protected:
     void changeEvent(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
@@ -137,58 +212,32 @@ class MainWindow : public QMainWindow
     void dropEvent(QDropEvent *event) override;
 
   private:
-    friend class PianoInputPanel;
-    friend void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
-    friend void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
-    friend void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, QApplication &app);
-    friend void runHistoryRecoveryCheck(MainWindow &window, LanguageManager &languages,
-                                        const QCommandLineParser &args, QApplication &app);
     void retranslateUi();
     void refreshPlaybackText();
     void refreshIssues();
-    void bindText(QObject *object, const char *key, const char *property = "text");
     QLabel *label(const char *key);
-    QPushButton *button(const char *key, QBoxLayout *layout);
-    QCheckBox *checkBox(const char *key);
     void addTranslatedItem(QComboBox *combo, const char *key, const QVariant &value,
                            const QStringList &arguments = {});
-    void setStatus(const char *key, const QStringList &arguments = {});
-    void setStatusMessage(const QString &message);
     QString chooseFile(bool saving);
     void showMessage(const QString &text, const char *titleKey, bool warning);
     void createUi();
     void createNumberedEditor(QVBoxLayout *layout);
     void refreshNumberedEditor();
-    bool canReflowNumberedImage() const;
-    void setNumberedImageReflow(bool enabled);
     void refreshNumberedImageCanvas();
-    std::vector<NumberedMeasureSpan> numberedEditorMeasures(const Score &score) const;
     int numberedEditorBar(const Score &score, const std::vector<NumberedMeasureSpan> &measures) const;
-    void applyNumberedMetadata(Score score);
-    bool numberedEditorActive() const;
     bool commitNumberedScore(Score score, const char *key, int selection, bool resolveDraft = true);
-    bool commitNumberedComposition(Score score, NumberedComposition composition, int active, int selection,
-                                   const char *key);
-    NumberedComposition currentNumberedComposition() const;
     void editNumberedStructure(bool repeat);
-    bool selectNumberedVoice(int id);
     void numberedVoiceAction(VoiceAction action);
     void setNumberedDynamic(int level);
     void numberedAction(NumberedEditAction action);
     void moveNumberedSelection(int key);
     void editSelectedNumberedPitch(int key);
-    void inputNumberedPitch(int degree, int octave, int accidental);
-    void inputImageNumberedPitch(int degree, int octave, int accidental);
     void insertNumberedNoteAdjacent(bool before);
     void setNumberedParenthesis(bool opening);
     void editNumberedPickup();
     int numberedInputTonic() const;
-    void selectNumberedInput(std::int64_t tick);
     void editNumberedLyrics();
     void openPianoPerformance();
-    static void namePianoVoices(NumberedComposition &composition, int firstNewId);
-    bool importPianoTake(Score score, NumberedComposition composition);
-    void refreshNotationControls();
     void updateNumberedMetadata();
     void selectStaffNote(int index);
     void beginStaffAnchorEdit(int index);
@@ -245,10 +294,8 @@ class MainWindow : public QMainWindow
     bool originalAudioMode() const;
     bool originalMappingCurrent() const;
     void updateOriginalPlayback();
-    void seekPracticeTick(std::int64_t tick);
     std::int64_t practicePositionTick() const;
     void editLyrics();
-    AccompanimentPlan activeAccompanimentPlan() const;
     void recognize(QImage image, QString path);
     void openPracticeExample(bool imageOnly);
     void createCloudTaskBanner(QVBoxLayout *layout);
@@ -265,12 +312,7 @@ class MainWindow : public QMainWindow
     void previewCloudResult();
     void applyCloudResult();
     void discardCloudResult();
-    void selectNote(int index, bool seek = true);
-    void updateNote();
-    void rebuild(bool preservePosition, bool renderNotation = true, std::optional<int> transpose = std::nullopt);
-    void updatePlayback();
     void refreshSynthPosition(std::int64_t tick);
-    void togglePlayback();
     void seekVerse(int verse);
     void updateVersePrograms();
     void save(bool saveAs = false);
@@ -278,21 +320,14 @@ class MainWindow : public QMainWindow
     void createNumberedProject(Score score, bool modified = false);
     void refreshPlaybackWorkspace();
     void restoreProjectPractice();
-    bool confirmDiscard();
     void configureCloud();
-    void editRepeats();
     void showError(const QString &text);
-    MaterialSelection materialSelection() const;
     MaterialState materialState() const;
     void commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly = false);
     void restoreMaterialView(const MaterialState &state, bool anchorOnly);
-    void undoMaterialEdit();
-    void redoMaterialEdit();
     bool hasNoteDraft() const;
-    bool resolveNoteDraft();
     void removeNote();
     void insertNote(QPointF position);
-    void setCorrectionMode(bool correction);
     void refreshReviewStatus();
     void nextUncertainNote();
     void refreshProjectIdentity();

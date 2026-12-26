@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Herbert Yeung
 // SPDX-License-Identifier: MIT
 #include "NumberedReviewCheck.h"
+#include "NumberedCheckControls.h"
 #include "cli/JsonReport.h"
 #include "domain/NumberedEditing.h"
 #include "i18n/LanguageManager.h"
@@ -116,7 +117,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                             {
                                 views->setCurrentIndex(1);
                                 check("An actual recognized PNG opens the existing numbered editor workspace",
-                                      window.numberedEditorActive() && window.editorToolbar_->isVisible() &&
+                                      window.numberedEditorActive() &&
+                                          editorControl<QWidget>(window, "numberedEditorToolbar")->isVisible() &&
                                           window.findChild<QPushButton *>("editorDuration480")->isVisible());
                                 const auto measures = window.numberedEditorMeasures(window.project().score);
                                 metrics.insert("recognizedFirstBarTicks", double(measures.front().end));
@@ -204,7 +206,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         const auto originalPattern = window.project().accompaniment->settings.pattern;
                         pattern->setCurrentIndex((pattern->currentIndex() + 1) % pattern->count());
                         check("Legacy accompaniment mix is disabled for composed voices",
-                              !window.accompanimentEnabled_->isEnabled());
+                              !editorControl<QCheckBox>(window, "accompanimentEnabled")->isEnabled());
                         check("A retained arrangement cannot replace the composed voice plan",
                               window.project().accompaniment->settings.pattern == originalPattern);
                         check("Shared instrument label survives refresh",
@@ -240,22 +242,22 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                 }
                             });
                         responder.start(5);
-                        window.duration_->setValue(.5);
+                        editorControl<QDoubleSpinBox>(window, "noteDuration")->setValue(.5);
                         window.findChild<QAction *>("menuLyrics")->trigger();
                         check("Lyrics command preserves an applied inspector duration",
                               window.project().score.notes.front().durationTicks == 240 &&
                                   window.project().score.notes.front().lyric == "L");
-                        window.duration_->setValue(.75);
+                        editorControl<QDoubleSpinBox>(window, "noteDuration")->setValue(.75);
                         auto *title = window.findChild<QLineEdit *>("editorTitle");
                         title->setText("Requested title");
                         title->editingFinished();
                         check("Changing a property preserves it and the applied inspector draft",
                               window.project().score.title == "Requested title" &&
                                   window.project().score.notes.front().durationTicks == 360);
-                        window.busy_ = true;
+                        window.setLocalRecognitionBusy(true);
                         const auto before = window.project().score;
                         window.findChild<QAction *>("menuLyrics")->trigger();
-                        window.busy_ = false;
+                        window.setLocalRecognitionBusy(false);
                         check("Busy lyrics command leaves the score unchanged", window.project().score == before);
                         responder.stop();
                         window.inputNumberedPitch(0, 0, 0);
@@ -284,7 +286,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                 window.inputNumberedPitch(0, 0, 0);
                             else
                             {
-                                window.degree_->setCurrentIndex(window.degree_->findData(0));
+                                editorControl<QComboBox>(window, "noteDegree")
+                                    ->setCurrentIndex(editorControl<QComboBox>(window, "noteDegree")->findData(0));
                                 window.updateNote();
                             }
                             const auto &updated = window.project().score.notes;
@@ -310,7 +313,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                             escaped = true;
                         }
                         check("Invalid composition rebuild contains exceptions", !escaped);
-                        check("Invalid composition disables playback", !window.play_->isEnabled());
+                        check("Invalid composition disables playback",
+                              !editorControl<QPushButton>(window, "play")->isEnabled());
                     });
             attempt("legacy meter atomicity",
                     [&]
@@ -326,7 +330,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         bool escaped = false;
                         try
                         {
-                            window.meterTop_->setValue(1);
+                            editorControl<QSpinBox>(window, "meterTop")->setValue(1);
                         }
                         catch (const std::exception &)
                         {
@@ -336,36 +340,39 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         check("Rejected meter edit preserves document",
                               window.project().score.beatsPerBar == 4 &&
                                   projectToJson(window.project()) == before);
-                        check("Rejected meter edit restores its control", window.meterTop_->value() == 4);
+                        check("Rejected meter edit restores its control",
+                              editorControl<QSpinBox>(window, "meterTop")->value() == 4);
                     });
             for (int target : {0, 1, 2})
                 attempt("draft cancellation",
                         [&]
                         {
                             setup(fixture());
-                            window.lyricEdit_->setText("keep this draft");
+                            editorControl<QLineEdit>(window, "lyricAEditor")->setText("keep this draft");
                             const int count = cancelDialogs(
                                 [&]
                                 {
                                     if (target < 2)
-                                        window.view_->numberedVoiceNoteSelected(1, target);
+                                        window.scoreView()->numberedVoiceNoteSelected(1, target);
                                     else
-                                        window.view_->numberedVoiceInputSelected(1, 960);
+                                        window.scoreView()->numberedVoiceInputSelected(1, 960);
                                 });
                             check("Cancelled canvas selection prompts exactly once", count == 1);
                             check("Cancelled canvas selection preserves draft",
-                                  window.lyricEdit_->text() == "keep this draft" && window.selected_ == 0);
-                            window.lyricEdit_->setText("");
+                                  editorControl<QLineEdit>(window, "lyricAEditor")->text() == "keep this draft" &&
+                                      window.materialSelection().selected == 0);
+                            editorControl<QLineEdit>(window, "lyricAEditor")->setText("");
                         });
             attempt("legacy draft protection",
                     [&]
                     {
                         setup(fixture(false));
-                        window.lyricEdit_->setText("legacy draft");
-                        const int count = cancelDialogs([&] { window.view_->noteClicked(1); });
+                        editorControl<QLineEdit>(window, "lyricAEditor")->setText("legacy draft");
+                        const int count = cancelDialogs([&] { window.scoreView()->noteClicked(1); });
                         check("Single-voice different-note cancellation still works",
-                              count == 1 && window.lyricEdit_->text() == "legacy draft");
-                        window.lyricEdit_->setText("");
+                              count == 1 &&
+                                  editorControl<QLineEdit>(window, "lyricAEditor")->text() == "legacy draft");
+                        editorControl<QLineEdit>(window, "lyricAEditor")->setText("");
                     });
             attempt("toolbar synchronization",
                     [&]
@@ -375,20 +382,22 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         click("editorDotted");
                         click("editorDuration240");
                         check("Duration selection clears dotted entry state",
-                              window.inputDuration_ == 240 &&
+                              window.inputDuration() == 240 &&
                                   !window.findChild<QPushButton *>("editorDotted")->isChecked());
                         window.selectNote(0, false);
-                        window.lyricEdit_->setText("keep toolbar draft");
-                        const int oldDuration = window.inputDuration_;
+                        editorControl<QLineEdit>(window, "lyricAEditor")->setText("keep toolbar draft");
+                        const int oldDuration = window.inputDuration();
                         cancelDialogs([&] { click("editorDuration120"); });
                         check("Cancelled duration restores entry and button state",
-                              window.inputDuration_ == oldDuration &&
+                              window.inputDuration() == oldDuration &&
                                   window.findChild<QPushButton *>("editorDuration480")->isChecked());
                         auto *dynamic = window.findChild<QComboBox *>("numberedDynamics");
                         cancelDialogs([&] { dynamic->setCurrentIndex(2); });
                         check("Cancelled dynamic restores combo without clearing draft",
-                              dynamic->currentIndex() == 0 && window.lyricEdit_->text() == "keep toolbar draft");
-                        window.lyricEdit_->setText("");
+                              dynamic->currentIndex() == 0 &&
+                                  editorControl<QLineEdit>(window, "lyricAEditor")->text() ==
+                                      "keep toolbar draft");
+                        editorControl<QLineEdit>(window, "lyricAEditor")->setText("");
                     });
             attempt("measure cursor",
                     [&]
@@ -399,16 +408,17 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         window.selectNumberedInput(3 * ticksPerBar(project.score));
                         click("editorBarDelete");
                         check("Deleting last empty measure leaves a visible input slot",
-                              std::any_of(window.numberedLayout_.slots.begin(), window.numberedLayout_.slots.end(),
+                              std::any_of(window.numberedLayout().slots.begin(),
+                                          window.numberedLayout().slots.end(),
                                           [&](const auto &slot)
-                                          { return slot.tick == window.numberedInputTick_; }));
+                                          { return slot.tick == window.materialSelection().inputTick; }));
                         project = fixture(false, 1);
                         project.score.notes.resize(1);
                         project.score.notes[0].durationTicks = ticksPerBar(project.score);
                         setup(project);
                         window.selectNumberedInput(ticksPerBar(project.score));
                         bool visible = false;
-                        for (auto *item : window.view_->scene()->items())
+                        for (auto *item : window.scoreView()->scene()->items())
                             visible |= item->data(0).toString() == "numberedAppendCursor";
                         check("Full last measure exposes an explicit append cursor", visible);
                     });
@@ -529,7 +539,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         context.score = window.project().score;
                         context.mix = window.project().practiceMix;
                         context.speed = 1.25;
-                        auto settings = window.settings_;
+                        auto settings = window.appSettings();
                         const auto optionsStart = numberedRasterizationCount();
                         window.applyOptions(settings, context);
                         check("Applying playback speed does not rasterize the score",
@@ -590,10 +600,11 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setNumberedImageReflow(true);
                     window.selectNote(1, false);
                     click("editorDuration240");
-                    window.tempo_->setValue(120);
-                    window.velocity_->setValue(73);
-                    window.accentBeats_->setChecked(false);
-                    window.programA_->setCurrentIndex(window.programA_->findData(4));
+                    editorControl<QDoubleSpinBox>(window, "tempo")->setValue(120);
+                    editorControl<QSpinBox>(window, "noteVelocity")->setValue(73);
+                    editorControl<QCheckBox>(window, "accentBeats")->setChecked(false);
+                    editorControl<QComboBox>(window, "programA")
+                        ->setCurrentIndex(editorControl<QComboBox>(window, "programA")->findData(4));
                     waitForDraft();
                     const auto draft = window.session().numberedDraftPath();
                     const auto snapshot = loadProject(draft);
@@ -601,7 +612,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                           snapshot.image == original.image && snapshot.score.notes[1].durationTicks == 240);
                     const auto savedPath = folder + "/reflow-save.jpp";
                     window.session().setPath(savedPath);
-                    window.save();
+                    editorControl<QAction>(window, "menuSave")->trigger();
                     const auto saved = loadProject(window.session().path());
                     check("Manual save retires only this image draft",
                           !window.hasUnsavedChanges() && !QFile::exists(draft) && saved.score.bpm == 120 &&
@@ -632,7 +643,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.inputImageNumberedPitch(4, 0, 0);
                     waitForDraft();
                     check("Failed draft write reports the error without cleaning or changing the source",
-                          window.statusSource_ == "ui.editor.draft_save_error" && window.hasUnsavedChanges() &&
+                          window.statusSource() == "ui.editor.draft_save_error" && window.hasUnsavedChanges() &&
                               window.session().numberedDraftPath().isEmpty() &&
                               window.project().score.notes[0].degree == 4 &&
                               scoreToJson(loadProject(savedPath).score) == scoreToJson(saved.score));
@@ -642,7 +653,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     const auto path = window.session().numberedDraftPath();
                     check("The next original-image edit retries the draft", QFile::exists(path));
                     window.setProject(Project{});
-                    window.recoverNumberedDraft();
+                    editorControl<QAction>(window, "menuRecoverNumberedDraft")->trigger();
                     check(
                         "A recovered image score is an unsaved copy with its anchors, sound and pixels",
                         window.hasUnsavedChanges() && window.session().path().isEmpty() &&
@@ -655,7 +666,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     if (window.hasUnsavedChanges())
                     {
                         window.session().setPath(folder + "/image-recovered.jpp");
-                        window.save();
+                        editorControl<QAction>(window, "menuSave")->trigger();
                         check("Saving the recovered copy clears its draft", !QFile::exists(path));
                     }
                 });
@@ -668,27 +679,29 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         setup(image);
                         auto options = window.optionsContext();
                         options.score.bpm = 132;
-                        auto settings = window.settings_;
+                        auto settings = window.appSettings();
                         window.applyOptions(settings, options);
                         window.undoMaterialEdit();
                         check("Undoing an options tempo change restores the original save point",
-                              !window.hasUnsavedChanges() && window.tempo_->value() == image.score.bpm &&
+                              !window.hasUnsavedChanges() &&
+                                  editorControl<QDoubleSpinBox>(window, "tempo")->value() == image.score.bpm &&
                                   window.timeline().bpm == image.score.bpm);
                         window.redoMaterialEdit();
                         check("Redoing an options tempo change updates both the toolbar and playback",
-                              window.hasUnsavedChanges() && window.tempo_->value() == 132 &&
+                              window.hasUnsavedChanges() &&
+                                  editorControl<QDoubleSpinBox>(window, "tempo")->value() == 132 &&
                                   window.timeline().bpm == 132);
 
                         window.setNumberedImageReflow(true);
                         window.selectNote(1, false);
                         click("editorDuration960");
-                        window.player_.seek(480);
+                        window.player().seek(480);
                         click("practiceLoopStart");
-                        window.player_.seek(1200);
+                        window.player().seek(1200);
                         click("practiceLoopEnd");
-                        window.loop_->setChecked(true);
+                        editorControl<QCheckBox>(window, "practiceLoop")->setChecked(true);
                         window.session().setPath(folder + "/image-loop.jpp");
-                        window.save();
+                        editorControl<QAction>(window, "menuSave")->trigger();
                         const auto practice = loadProject(window.session().path()).practiceSettings;
                         check("The saved loop extends into the lengthened note",
                               practice && practice->loopEnabled && practice->loopStart == 480 &&
@@ -726,7 +739,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     auto *entry = window.findChild<QAction *>("menuPianoStepEntry");
                     const auto canvas = [&]
                     {
-                        for (auto *item : window.view_->scene()->items())
+                        for (auto *item : window.scoreView()->scene()->items())
                             if (auto *raster = qgraphicsitem_cast<QGraphicsPixmapItem *>(item))
                                 return raster->pixmap().toImage().convertToFormat(QImage::Format_RGB32);
                         return QImage{};
@@ -735,20 +748,21 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         [&](int value, Qt::KeyboardModifiers mods = Qt::NoModifier, bool repeat = false)
                     {
                         QKeyEvent event(QEvent::KeyPress, value, mods, QString(), repeat);
-                        QApplication::sendEvent(window.view_, &event);
+                        QApplication::sendEvent(window.scoreView(), &event);
                     };
                     const auto doubleClick = [&](const QPointF &scene)
                     {
-                        const auto point = window.view_->mapFromScene(scene);
-                        const auto global = window.view_->viewport()->mapToGlobal(point);
+                        const auto point = window.scoreView()->mapFromScene(scene);
+                        const auto global = window.scoreView()->viewport()->mapToGlobal(point);
                         QMouseEvent event(QEvent::MouseButtonDblClick, QPointF(point), QPointF(global),
                                           Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-                        QApplication::sendEvent(window.view_->viewport(), &event);
+                        QApplication::sendEvent(window.scoreView()->viewport(), &event);
                     };
                     const auto source = original.image.convertToFormat(QImage::Format_RGB32);
                     check("Image score opens on the original, with the editor switch and piano entry available",
                           views->isVisible() && views->currentIndex() == 0 && entry->isEnabled() &&
-                              !window.editorToolbar_->isVisible() && canvas() == source);
+                              !editorControl<QWidget>(window, "numberedEditorToolbar")->isVisible() &&
+                              canvas() == source);
                     entry->trigger();
                     key(Qt::Key_Q);
                     check("A piano key corrects the selected recognized note and updates playback MIDI",
@@ -764,13 +778,14 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     doubleClick(gap);
                     key(Qt::Key_W);
                     check("Inserting a missing image note follows the printed position, not the old selection",
-                          window.project().score.notes.size() == 8 && window.selected_ == 1 &&
+                          window.project().score.notes.size() == 8 && window.materialSelection().selected == 1 &&
                               std::abs(window.project().score.notes[1].source.x - gap.x()) < 2 &&
                               window.timeline().events[1].midiPitch == 62 && canvas() == source);
                     const auto beforeView = scoreToJson(window.project().score);
                     views->setCurrentIndex(1);
                     check("Image editor displays the real authoring toolbar without changing the document",
-                          window.numberedEditorActive() && window.editorToolbar_->isVisible() &&
+                          window.numberedEditorActive() &&
+                              editorControl<QWidget>(window, "numberedEditorToolbar")->isVisible() &&
                               window.findChild<QPushButton *>("editorDuration480")->isVisible() &&
                               views->currentText() == trText("ui.editor.reflow_view") && !canvas().isNull() &&
                               canvas() != source && window.project().image == original.image &&
@@ -800,19 +815,20 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                               window.project().image == original.image);
                     click("editorAddBars");
                     check("Adding bars in the image editor exposes empty beats in the actual editing canvas",
-                          !window.numberedLayout_.slots.empty() && window.project().score.editorMinimumBars > 0 &&
+                          !window.numberedLayout().slots.empty() && window.project().score.editorMinimumBars > 0 &&
                               window.project().score.notes.size() == 10 &&
                               window.project().image == original.image);
                     window.findChild<QPushButton *>("editorPropertiesToggle")->setChecked(false);
                     QApplication::processEvents();
                     check("Closing the properties panel returns the width to the score",
-                          window.inspectorScroll_->isHidden() &&
-                              window.view_->width() >= window.centralWidget()->width() - 32);
+                          editorControl<QWidget>(window, "inspectorScroll")->isHidden() &&
+                              window.scoreView()->width() >= window.centralWidget()->width() - 32);
                     check("Image project uses the numbered editing workspace screenshot",
                           window.grab().save(folder + "/image-editor.png"));
                     views->setCurrentIndex(0);
                     check("Returning to the original only switches the canvas and toolbar",
-                          !window.numberedEditorActive() && !window.editorToolbar_->isVisible() &&
+                          !window.numberedEditorActive() &&
+                              !editorControl<QWidget>(window, "numberedEditorToolbar")->isVisible() &&
                               canvas() == source && window.project().score.notes[1].durationTicks == 240);
                     const auto path = folder + "/edited-image-score.jpp";
                     saveProject(path, window.project());
@@ -840,7 +856,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
             const auto scoreKey = [&](int key, quint32 scan = 0, Qt::KeyboardModifiers mods = Qt::NoModifier)
             {
                 QKeyEvent event(QEvent::KeyPress, key, mods, scan, 0, 0);
-                QApplication::sendEvent(window.view_, &event);
+                QApplication::sendEvent(window.scoreView(), &event);
             };
             attempt("right arrow stops at the next input position",
                     [&]
@@ -853,15 +869,17 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         const auto before = window.project().score;
                         scoreKey(Qt::Key_Right);
                         check("Right leaves the last note at its exact end, not a previously clicked empty beat",
-                              window.selected_ == -1 && window.numberedInputTick_ == 720 &&
-                                  window.view_->currentNoteIndex() == -1);
+                              window.materialSelection().selected == -1 &&
+                                  window.materialSelection().inputTick == 720 &&
+                                  window.scoreView()->currentNoteIndex() == -1);
                         scoreKey(Qt::Key_Right);
                         window.updatePlayback();
                         check("A second Right does not wrap or add a rest or history",
-                              window.selected_ == -1 && window.numberedInputTick_ == 720 &&
+                              window.materialSelection().selected == -1 &&
+                                  window.materialSelection().inputTick == 720 &&
                                   window.project().score == before && !window.hasUnsavedChanges());
                         scoreKey(Qt::Key_Left);
-                        check("Left returns to the last written note", window.selected_ == 1);
+                        check("Left returns to the last written note", window.materialSelection().selected == 1);
                         scoreKey(Qt::Key_Right);
                         scoreKey(Qt::Key_5, 0x4c, Qt::KeypadModifier);
                         const auto &notes = window.project().score.notes;
@@ -871,7 +889,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         window.undoMaterialEdit();
                         check("One undo returns to the clean input position",
                               !window.hasUnsavedChanges() && window.project().score == before &&
-                                  window.selected_ == -1 && window.numberedInputTick_ == 720);
+                                  window.materialSelection().selected == -1 &&
+                                  window.materialSelection().inputTick == 720);
 
                         auto full = fixture(false, 1);
                         full.score.notes.resize(4);
@@ -880,7 +899,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         scoreKey(Qt::Key_Right);
                         scoreKey(Qt::Key_Right);
                         check("A full last bar has a single append position without adding measures",
-                              window.selected_ == -1 && window.numberedInputTick_ == 1920 &&
+                              window.materialSelection().selected == -1 &&
+                                  window.materialSelection().inputTick == 1920 &&
                                   window.project().score.editorMinimumBars == 1 && !window.hasUnsavedChanges());
                         scoreKey(Qt::Key_6);
                         check("Typing at the end of a full bar starts the next bar",
@@ -894,8 +914,9 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         scoreKey(Qt::Key_Right);
                         scoreKey(Qt::Key_Right);
                         check("Right stops at the active voice end even when another voice continues",
-                              window.activeNumberedVoice_ == 2 && window.selected_ == -1 &&
-                                  window.numberedInputTick_ == 480 && !window.hasUnsavedChanges());
+                              window.materialSelection().activeVoice == 2 &&
+                                  window.materialSelection().selected == -1 &&
+                                  window.materialSelection().inputTick == 480 && !window.hasUnsavedChanges());
                     });
             attempt("arrow navigation in the displayed score",
                     [&]
@@ -922,17 +943,19 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                             window.updatePlayback();
                             check(enabled ? "F4 leaves arrow selection on the nearest note in the next row"
                                           : "The idle playback refresh keeps the arrow selection visible",
-                                  window.selected_ == 6 && window.view_->currentNoteIndex() == 6);
+                                  window.materialSelection().selected == 6 &&
+                                      window.scoreView()->currentNoteIndex() == 6);
                             scoreKey(Qt::Key_Up, 0xe048);
                             scoreKey(Qt::Key_Left, 0xe04b);
                             check("Up and Left return to the first note without editing",
-                                  window.selected_ == 0 && !window.hasUnsavedChanges());
+                                  window.materialSelection().selected == 0 && !window.hasUnsavedChanges());
                         }
                         window.setNumberedImageReflow(true);
                         window.selectNote(1, false);
                         scoreKey(Qt::Key_Down, 0xe050);
                         check("Vertical movement uses reflowed rows without moving source anchors",
-                              window.selected_ == 17 && window.project().score.notes == image.score.notes);
+                              window.materialSelection().selected == 17 &&
+                                  window.project().score.notes == image.score.notes);
                         auto parts = fixture();
                         auto &lower = parts.numberedComposition->voices[1].notes;
                         lower.resize(3);
@@ -941,11 +964,12 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         window.selectNote(1, false);
                         scoreKey(Qt::Key_Down, 0xe050);
                         check("Down selects the aligned lower voice at its own note index",
-                              window.activeNumberedVoice_ == 2 && window.selected_ == 2);
+                              window.materialSelection().activeVoice == 2 &&
+                                  window.materialSelection().selected == 2);
                         scoreKey(Qt::Key_Up, 0xe048);
                         check("Up restores the aligned upper note without adding history",
-                              window.activeNumberedVoice_ == 1 && window.selected_ == 1 &&
-                                  !window.hasUnsavedChanges());
+                              window.materialSelection().activeVoice == 1 &&
+                                  window.materialSelection().selected == 1 && !window.hasUnsavedChanges());
                         step->setChecked(false);
                     });
             attempt("selected note keyboard edits",
@@ -966,7 +990,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                             const bool up = octave > window.project().score.notes[1].octave;
                             scoreKey(up ? Qt::Key_Up : Qt::Key_Down, up ? 0xe048 : 0xe050, Qt::ShiftModifier);
                             check("Shift arrows move only the selected pitch by one octave across middle C",
-                                  window.selected_ == 1 && window.project().score.notes[0].octave == 0 &&
+                                  window.materialSelection().selected == 1 &&
+                                      window.project().score.notes[0].octave == 0 &&
                                       window.project().score.notes[1].octave == octave &&
                                       window.timeline().events.at(1).midiPitch == originalPitch + octave * 12);
                             const auto &box = window.project().score.notes[1].source;
@@ -987,8 +1012,9 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                 scoreKey(Qt::Key_0 + degree, keypad ? pad[degree] : degree + 1,
                                          keypad ? Qt::KeypadModifier : Qt::NoModifier);
                                 const auto &note = window.project().score.notes[1];
-                                preserved &= window.selected_ == 1 && window.project().score.notes.size() == 2 &&
-                                             note.degree == degree && note.octave == 1 && note.accidental == 1 &&
+                                preserved &= window.materialSelection().selected == 1 &&
+                                             window.project().score.notes.size() == 2 && note.degree == degree &&
+                                             note.octave == 1 && note.accidental == 1 &&
                                              note.durationTicks == 240 && note.lyric == target.lyric;
                             }
                             check(keypad ? "Numpad 1-7 change only the degree"
@@ -1003,7 +1029,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                   window.project().score.notes.front().degree == 1);
                         window.undoMaterialEdit();
                         check("Undo restores the deleted note and its selection",
-                              window.selected_ == 1 && window.project().score == beforeDelete);
+                              window.materialSelection().selected == 1 && window.project().score == beforeDelete);
                         scoreKey(Qt::Key_0, pad[0], Qt::KeypadModifier);
                         const auto rest = window.project().score;
                         const int history = window.session().history().stack().index();
@@ -1013,10 +1039,10 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                   rest.notes[1].durationTicks == 240 && window.project().score == rest &&
                                   window.session().history().stack().index() == history);
                         window.selectNumberedInput(numberedDuration(rest));
-                        const int preset = window.inputOctave_;
+                        const int preset = window.inputOctave();
                         scoreKey(Qt::Key_Down, 0xe050, Qt::ShiftModifier);
                         check("No selection means no octave edit or entry preset change",
-                              window.selected_ == -1 && window.inputOctave_ == preset &&
+                              window.materialSelection().selected == -1 && window.inputOctave() == preset &&
                                   window.project().score == rest &&
                                   window.session().history().stack().index() == history);
                         single.score.notes[0].octave = -4;
@@ -1056,7 +1082,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.selectNote(2, false);
                     scoreKey(Qt::Key_Right, 0xe04d);
                     check("Physical Right selects the next note even with piano step entry on",
-                          window.selected_ == 3 && window.project().score.notes[3].degree == 4);
+                          window.materialSelection().selected == 3 && window.project().score.notes[3].degree == 4);
                     scoreKey(Qt::Key_Delete, 0xe053);
                     check("Physical Delete removes instead of playing the piano-mapped note",
                           window.project().score.notes.size() == 6 && window.project().score.notes[3].degree == 5);
@@ -1064,7 +1090,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.selectNote(3, false);
                     scoreKey(Qt::Key_Insert, 0xe052, Qt::ShiftModifier);
                     check("Shift+Insert creates a rest before the selected note and remaps repeat bounds",
-                          window.selected_ == 3 && window.project().score.notes.size() == 8 &&
+                          window.materialSelection().selected == 3 && window.project().score.notes.size() == 8 &&
                               !window.project().score.notes[3].hasImageAnchor &&
                               window.project().score.notes[3].degree == 0 &&
                               window.project().score.repeats.front() == RepeatSection{2, 7, 2, 5} &&
@@ -1078,7 +1104,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.selectNote(1, false);
                     scoreKey(Qt::Key_Insert, 0xe052);
                     check("Insert creates a rest after the selected note inside the score",
-                          window.selected_ == 2 && window.project().score.notes.size() == 8 &&
+                          window.materialSelection().selected == 2 && window.project().score.notes.size() == 8 &&
                               window.project().score.notes[2].degree == 0);
                     window.undoMaterialEdit();
                     const auto unmarked = renderScoreOutput(window.project()).image;
@@ -1114,9 +1140,10 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                           window.project().score.pickupTicks == 2 * TicksPerQuarter &&
                               measures.front().end == 2 * TicksPerQuarter && engraved.notes[2].measure == 1);
                     const auto beforeMeterChange = projectToJson(window.project());
-                    window.meterTop_->setValue(2);
+                    editorControl<QSpinBox>(window, "meterTop")->setValue(2);
                     check("A meter that would turn the pickup into a full bar is rejected atomically",
-                          window.meterTop_->value() == 4 && projectToJson(window.project()) == beforeMeterChange);
+                          editorControl<QSpinBox>(window, "meterTop")->value() == 4 &&
+                              projectToJson(window.project()) == beforeMeterChange);
                     const auto path = folder + "/numbered-edit-fix.jpp";
                     saveProject(path, window.project());
                     const auto reopened = loadProject(path);
@@ -1125,7 +1152,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         reopened.score.notes[0].openingParenthesis && reopened.score.notes[1].closingParenthesis &&
                             reopened.score.pickupTicks == 2 * TicksPerQuarter && reopened.image == original.image);
                     views->setCurrentIndex(0);
-                    check("Returning to the original preserves selected note index", window.selected_ == 1);
+                    check("Returning to the original preserves selected note index",
+                          window.materialSelection().selected == 1);
                     piano->setChecked(false);
                 });
             attempt(
@@ -1137,7 +1165,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     score.score.notes[0].degree = 4;
                     score.score.notes[1].degree = 6;
                     setup(score);
-                    auto *panel = window.keyboardHost_;
+                    auto *panel = editorControl<PianoInputPanel>(window, "editorKeyboardHost");
                     auto *keys = panel->keyboard_;
                     auto *preview = panel->preview_;
                     auto *toggle = window.findChild<QPushButton *>("editorKeyboardToggle");
@@ -1160,7 +1188,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.activateWindow();
                     toggle->setChecked(true);
                     properties->setChecked(true);
-                    window.editorInspectorTabs_->setCurrentIndex(0);
+                    editorControl<QTabWidget>(window, "editorInspectorTabs")->setCurrentIndex(0);
                     QApplication::processEvents();
                     const auto numpad = [](QWidget *target, QEvent::Type type, int digit, bool repeat = false)
                     {
@@ -1181,21 +1209,21 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                           step->shortcut() == QKeySequence(Qt::Key_F4) && step->isChecked());
                     click("pianoModeFree");
                     check("Free playing clears the F4 step-entry toggle", !step->isChecked());
-                    window.view_->setFocus();
+                    window.scoreView()->setFocus();
                     scoreKey(Qt::Key_Right, 0xe04d);
                     scoreKey(Qt::Key_Up, 0xe048, Qt::ShiftModifier);
-                    numpad(window.view_, QEvent::KeyPress, 2);
-                    numpad(window.view_, QEvent::KeyRelease, 2);
+                    numpad(window.scoreView(), QEvent::KeyPress, 2);
+                    numpad(window.scoreView(), QEvent::KeyRelease, 2);
                     check("The focused score handles arrows and digits before the live piano",
-                          panel->held_.empty() && window.selected_ == 1 &&
+                          panel->held_.empty() && window.materialSelection().selected == 1 &&
                               window.project().score.notes[1].degree == 2 &&
                               window.project().score.notes[1].octave == 1);
                     scoreKey(Qt::Key_Delete, 0xe053);
                     check("The focused score consumes Delete even in free play",
                           panel->held_.empty() && window.project().score.notes.size() == 1);
                     scoreKey(Qt::Key_Right);
-                    numpad(window.view_, QEvent::KeyPress, 3);
-                    numpad(window.view_, QEvent::KeyRelease, 3);
+                    numpad(window.scoreView(), QEvent::KeyPress, 3);
+                    numpad(window.scoreView(), QEvent::KeyRelease, 3);
                     check("Numpad entry follows the score cursor into the empty slot",
                           panel->held_.empty() && window.project().score.notes.size() == 2 &&
                               window.project().score.notes.back().degree == 3);
@@ -1233,7 +1261,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     QApplication::processEvents();
                     check("Recording keeps the keyboard usable and locks the score",
                           panel->capturing() && panel->isVisible() && keys->isEnabled() && keys->isVisible() &&
-                              preview->isVisible() && (!window.view_->isVisible() || !window.view_->isEnabled()));
+                              preview->isVisible() &&
+                              (!window.scoreView()->isVisible() || !window.scoreView()->isEnabled()));
                     keys->setFocus();
                     const auto empty = preview->grab().toImage();
                     numpad(keys, QEvent::KeyPress, 1);
@@ -1300,8 +1329,9 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                events[3].midiPitch == 69 && events[3].startTick == 480 + duration;
                     };
                     check("Stop inserts one chord before the selected note and preserves both original notes",
-                          !panel->capturing() && window.view_->isVisible() && window.view_->isEnabled() &&
-                              insertedChord(120) && window.session().history().stack().index() == history + 1);
+                          !panel->capturing() && window.scoreView()->isVisible() &&
+                              window.scoreView()->isEnabled() && insertedChord(120) &&
+                              window.session().history().stack().index() == history + 1);
                     grid->setCurrentIndex(grid->findData(240));
                     for (bool countIn : {true, false})
                     {
@@ -1387,7 +1417,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                        });
                     click("pianoLiveDiscard");
                     check("Explicit discard restores the original blank editor",
-                          !panel->capturing() && panel->take_.empty() && window.view_->isEnabled() &&
+                          !panel->capturing() && panel->take_.empty() && window.scoreView()->isEnabled() &&
                               !window.hasUnsavedChanges());
                     panel->useStepMode();
                     panel->silentForCheck_ = args.isSet("diagnostic-no-audio");
@@ -1456,7 +1486,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.undoMaterialEdit();
                     check("Undoing the first take restores the empty score",
                           window.project().score.notes.empty() && !window.hasUnsavedChanges() &&
-                              window.numberedInputTick_ == 0);
+                              window.materialSelection().inputTick == 0);
                     startTake();
                     physical(QEvent::KeyPress, Qt::Key_1, 0x02);
                     wait(250);
@@ -1634,7 +1664,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     [&]
                     {
                         setup(fixture());
-                        window.languageManager_.setLanguage("en_US");
+                        window.languages().setLanguage("en_US");
                         QApplication::processEvents();
                         auto *propertyTitle = window.findChild<QLineEdit *>("editorTitle");
                         auto *propertyTempo = window.findChild<QDoubleSpinBox *>("editorTempo");
@@ -1648,11 +1678,11 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                         auto *keys = window.findChild<QComboBox *>("editorKey");
                         check("Property key names retranslate", keys->itemText(3) == trText("ui.key.3"));
                         bool translated = false;
-                        for (auto *item : window.view_->scene()->items())
+                        for (auto *item : window.scoreView()->scene()->items())
                             if (auto *text = dynamic_cast<QGraphicsSimpleTextItem *>(item))
                                 translated |= text->text() == trText("ui.editor.add_bars");
                         check("Canvas add-bars text retranslates immediately", translated);
-                        window.languageManager_.setLanguage("zh_CN");
+                        window.languages().setLanguage("zh_CN");
                     });
             writeJsonReport(args.value("report"), {{"passed", passed}, {"checks", checks}, {"metrics", metrics}});
             QTextStream(stdout) << "NUMBERED_REVIEW passed=" << passed << " checks=" << checks.size() << Qt::endl;

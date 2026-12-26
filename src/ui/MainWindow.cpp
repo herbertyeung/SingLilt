@@ -39,6 +39,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLockFile>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -404,10 +405,7 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     QObject::connect(&watcher_, &QFutureWatcher<RecognitionResult>::finished, this,
                      [this]
                      {
-                         busy_ = false;
-                         centralWidget()->setEnabled(true);
-                         import_->setEnabled(true);
-                         refreshCloudTaskUi();
+                         setLocalRecognitionBusy(false);
                          auto image = std::move(pendingImage_);
                          try
                          {
@@ -516,8 +514,7 @@ void MainWindow::setProject(Project project, bool modified, std::optional<Number
     auditionArrangement_.reset();
     preAuditionMix_.reset();
     preAuditionPlaybackSource_.reset();
-    playIntent_ = false;
-    player_.stop();
+    stopPlayback();
     restorePendingOriginalSource_ = {};
     originalAudio_.close();
     if (playbackSource_)
@@ -1155,6 +1152,50 @@ void MainWindow::openFile(const QString &path)
         showError(QString::fromUtf8(e.what()));
     }
 }
+void MainWindow::setLocalRecognitionBusy(bool busy)
+{
+    busy_ = busy;
+    centralWidget()->setEnabled(!busy);
+    import_->setEnabled(!busy);
+    refreshCloudTaskUi();
+}
+
+void MainWindow::stopPlayback()
+{
+    playIntent_ = false;
+    player_.stop();
+}
+
+bool MainWindow::preparePianoAudio()
+{
+    if (busy_ || audioLoading_ || notePreviewLoading_ || classroom_)
+        return false;
+    playIntent_ = false;
+    player_.releaseAudioDevice();
+    originalAudio_.pause();
+    updatePlayback();
+    return true;
+}
+
+bool MainWindow::canRecordPiano() const
+{
+    return numberedEditorActive() && !isRecognizing() && !audioLoading_ && !notePreviewLoading_;
+}
+
+void MainWindow::setPianoCaptureActive(bool active)
+{
+    menuBar()->setEnabled(!active);
+    workspaceHeader_->setEnabled(!active);
+    setAcceptDrops(!active);
+    if (active)
+    {
+        editorToolbar_->hide();
+        inspectorScroll_->hide();
+    }
+    else
+        refreshNumberedEditor();
+}
+
 void MainWindow::recognize(QImage image, QString path)
 {
     if (busy_ || audioLoading_)
@@ -1172,14 +1213,9 @@ void MainWindow::recognize(QImage image, QString path)
         startLocalStaffRecognition(std::move(image), std::move(path));
         return;
     }
-    playIntent_ = false;
-    player_.stop();
-    busy_ = true;
+    stopPlayback();
     pendingImage_ = image;
-    centralWidget()->setEnabled(false);
-    import_->setEnabled(false);
-    cloud_->setEnabled(false);
-    refreshCloudTaskUi();
+    setLocalRecognitionBusy(true);
     setStatus("ui.status.recognizing_local");
     watcher_.setFuture(QtConcurrent::run([image, path] { return LocalRecognizer::recognize(image, path); }));
 }

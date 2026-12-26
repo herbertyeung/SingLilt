@@ -4,53 +4,54 @@
 // SPDX-License-Identifier: MIT
 
 #include "NumberedEditorCheck.h"
+#include "NumberedCheckControls.h"
 #include "application/PianoTranscription.h"
 #include "cli/JsonReport.h"
 #include "domain/NumberedEditing.h"
 #include "i18n/LanguageManager.h"
-#include "storage/ProjectStore.h"
 #include "storage/NumberedCompositionStore.h"
-#include <QComboBox>
-#include <QInputDialog>
-#include <QEventLoop>
-#include <QMouseEvent>
+#include "storage/ProjectStore.h"
 #include "ui/MainWindow.h"
-#include "ui/PianoInputPanel.h"
-#include "ui/WorkspaceHeader.h"
-#include "ui/ThemeManager.h"
-#include "ui/NumberedEditorToolbar.h"
 #include "ui/NewScoreDialog.h"
+#include "ui/NumberedEditorToolbar.h"
+#include "ui/PianoInputPanel.h"
 #include "ui/PianoPerformanceDialog.h"
 #include "ui/PianoTakeView.h"
 #include "ui/ScoreView.h"
-#include <QAction>
+#include "ui/ThemeManager.h"
+#include "ui/WorkspaceHeader.h"
 #include <QAbstractButton>
-#include <QLabel>
-#include <QToolButton>
-#include <QMessageBox>
-#include <QDoubleSpinBox>
-#include <QWheelEvent>
-#include <QScrollBar>
-#include <QLineF>
-#include <limits>
-#include <cmath>
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCommandLineParser>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
+#include <QLineF>
+#include <QMessageBox>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
-#include <stdexcept>
+#include <QToolButton>
+#include <QWheelEvent>
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 
 namespace singlilt
 {
@@ -116,7 +117,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
             auto key = [&window](int code)
             {
                 QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
-                QApplication::sendEvent(window.view_, &event);
+                QApplication::sendEvent(window.scoreView(), &event);
             };
             bool passed = true;
             try
@@ -129,18 +130,21 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                     action->trigger();
                 };
                 check("Launch opens a clean, editable four-bar numbered project",
-                      window.numberedEditorActive() && !window.hasUnsavedChanges() && window.view_->hasFocus() &&
-                          window.project().score.notes.empty() && window.numberedLayout_.slots.size() == 16 &&
-                          !window.play_->isEnabled());
+                      window.numberedEditorActive() && !window.hasUnsavedChanges() &&
+                          window.scoreView()->hasFocus() && window.project().score.notes.empty() &&
+                          window.numberedLayout().slots.size() == 16 &&
+                          !editorControl<QPushButton>(window, "play")->isEnabled());
                 check("Launch gives the score the full width and keeps practice in the menu",
-                      window.inspectorScroll_->isHidden() && window.keyboardHost_->isHidden() &&
-                          !window.practiceModeButton_->isVisible() &&
+                      editorControl<QWidget>(window, "inspectorScroll")->isHidden() &&
+                          editorControl<PianoInputPanel>(window, "editorKeyboardHost")->isHidden() &&
+                          !editorControl<QPushButton>(window, "practiceModeButton")->isVisible() &&
                           window.findChild<QToolButton *>("editorOpen")->isVisible() &&
                           !window.findChild<QAction *>("menuPracticeMode")->isEnabled());
                 check("Startup screenshot", window.grab().save(folder + "/startup-editor.png"));
                 key(Qt::Key_1);
                 check("First numeric key adds a note and enables ordinary playback without switching",
-                      window.project().score.notes.size() == 1 && window.play_->isEnabled() &&
+                      window.project().score.notes.size() == 1 &&
+                          editorControl<QPushButton>(window, "play")->isEnabled() &&
                           window.numberedEditorActive() && window.hasUnsavedChanges() &&
                           window.findChild<QWidget *>("practiceTransportControls")->isHidden() &&
                           window.findChild<QAction *>("menuPracticeMode")->isEnabled());
@@ -186,23 +190,25 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 check("New creates four empty bars at 120 BPM",
                       window.project().score.notes.empty() && window.project().score.editorMinimumBars == 4 &&
                           window.project().score.bpm == 120);
-                check("Empty score has 16 input slots", window.numberedLayout_.slots.size() == 16);
+                check("Empty score has 16 input slots", window.numberedLayout().slots.size() == 16);
                 check("New activates authoring workspace", window.numberedEditorActive());
                 check("Header owns shared undo and redo actions",
-                      window.findChild<QToolButton *>("editorUndo")->defaultAction() == window.undoAction_ &&
-                          window.findChild<QToolButton *>("editorRedo")->defaultAction() == window.redoAction_);
+                      window.findChild<QToolButton *>("editorUndo")->defaultAction() ==
+                              editorControl<QAction>(window, "menuUndo") &&
+                          window.findChild<QToolButton *>("editorRedo")->defaultAction() ==
+                              editorControl<QAction>(window, "menuRedo"));
                 check("Authoring hides legacy context row and navigation buttons",
-                      window.scoreContextToolbar_->isHidden() &&
+                      editorControl<QWidget>(window, "scoreContextToolbar")->isHidden() &&
                           !window.findChild<QPushButton *>("songPracticeTask"));
                 auto *toolTabs = window.findChild<QTabWidget *>("editorToolTabs");
                 check("Panel controls share the category tab row",
                       toolTabs->cornerWidget(Qt::TopRightCorner) ==
                           window.findChild<QWidget *>("editorPanelToggles"));
 
-                window.editorInspectorTabs_->setCurrentIndex(0);
+                editorControl<QTabWidget>(window, "editorInspectorTabs")->setCurrentIndex(0);
                 window.resize(1320, 940);
                 QApplication::processEvents();
-                window.view_->fitWidth();
+                window.scoreView()->fitWidth();
                 check("Empty workspace screenshot", window.grab().save(folder + "/empty-editor.png"));
                 key(Qt::Key_1);
                 key(Qt::Key_2);
@@ -281,15 +287,15 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 }
                 check("Malformed layout rejected", rejected);
                 QApplication::processEvents();
-                window.view_->fitWidth();
+                window.scoreView()->fitWidth();
                 check("Edited screenshot", window.grab().save(folder + "/editor.png"));
                 check("Shared document shortcuts retained",
-                      window.undoAction_->shortcut() == QKeySequence::Undo &&
+                      editorControl<QAction>(window, "menuUndo")->shortcut() == QKeySequence::Undo &&
                           window.findChild<QAction *>("menuNew")->shortcut() == QKeySequence::New &&
                           window.findChild<QAction *>("menuSave")->shortcut() == QKeySequence::Save);
-                window.editorInspectorTabs_->setCurrentIndex(1);
-                const QString committedLyric = window.lyricEdit_->text();
-                window.lyricEdit_->setText("Unapplied header test lyric");
+                editorControl<QTabWidget>(window, "editorInspectorTabs")->setCurrentIndex(1);
+                const QString committedLyric = editorControl<QLineEdit>(window, "lyricAEditor")->text();
+                editorControl<QLineEdit>(window, "lyricAEditor")->setText("Unapplied header test lyric");
                 QTimer::singleShot(0, &window,
                                    []
                                    {
@@ -300,17 +306,21 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                                    });
                 trigger("menuPracticeMode");
                 check("Cancelling mode switch preserves note draft and edit selection",
-                      window.numberedEditorActive() && window.correctionModeButton_->isChecked() &&
-                          !window.practiceModeButton_->isChecked() &&
-                          window.lyricEdit_->text() == "Unapplied header test lyric");
-                window.lyricEdit_->setText(committedLyric);
-                window.editorInspectorTabs_->setCurrentIndex(0);
+                      window.numberedEditorActive() &&
+                          editorControl<QPushButton>(window, "correctionModeButton")->isChecked() &&
+                          !editorControl<QPushButton>(window, "practiceModeButton")->isChecked() &&
+                          editorControl<QLineEdit>(window, "lyricAEditor")->text() ==
+                              "Unapplied header test lyric");
+                editorControl<QLineEdit>(window, "lyricAEditor")->setText(committedLyric);
+                editorControl<QTabWidget>(window, "editorInspectorTabs")->setCurrentIndex(0);
                 click("editorKeyboardToggle");
 
                 trigger("menuPracticeMode");
                 check("Preview keeps document commands without old button rows",
-                      window.workspaceHeader_->isVisible() && window.editorToolbar_->isHidden() &&
-                          window.scoreContextToolbar_->isHidden() && window.keyboardHost_->isHidden() &&
+                      editorControl<WorkspaceHeader>(window, "workspaceHeader")->isVisible() &&
+                          editorControl<QWidget>(window, "numberedEditorToolbar")->isHidden() &&
+                          editorControl<QWidget>(window, "scoreContextToolbar")->isHidden() &&
+                          editorControl<PianoInputPanel>(window, "editorKeyboardHost")->isHidden() &&
                           window.findChild<QToolButton *>("editorSave")->isVisible());
                 const auto previewScore = scoreToJson(window.project().score);
                 key(Qt::Key_5);
@@ -318,11 +328,13 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 check("Preview screenshot", window.grab().save(folder + "/preview.png"));
                 trigger("menuCorrectionMode");
                 check("Return to editor restores tools",
-                      window.numberedEditorActive() && !window.editorToolbar_->isHidden());
-                check("Panel preference survives preview roundtrip", window.keyboardHost_->isHidden());
+                      window.numberedEditorActive() &&
+                          !editorControl<QWidget>(window, "numberedEditorToolbar")->isHidden());
+                check("Panel preference survives preview roundtrip",
+                      editorControl<PianoInputPanel>(window, "editorKeyboardHost")->isHidden());
                 click("editorKeyboardToggle");
-                const auto theme = window.themes_.mode();
-                window.themes_.setMode(ThemeMode::Dark);
+                const auto theme = window.themes().mode();
+                window.themes().setMode(ThemeMode::Dark);
                 QApplication::processEvents();
                 check("Dark editor screenshot", window.grab().save(folder + "/editor-dark.png"));
                 const auto materialBeforeZoom = scoreToJson(window.project().score);
@@ -331,101 +343,108 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 zoom->setValue(200);
                 QApplication::processEvents();
                 check("Percentage control sets manual zoom",
-                      std::abs(window.view_->zoom() - 2) < 1e-6 && !window.view_->isFittingWidth());
+                      std::abs(window.scoreView()->zoom() - 2) < 1e-6 && !window.scoreView()->isFittingWidth());
                 click("scoreZoomIn");
                 check("Zoom-in control and displayed percentage agree",
-                      std::abs(window.view_->zoom() - 2.3) < 1e-6 && std::abs(zoom->value() - 230) < .1);
+                      std::abs(window.scoreView()->zoom() - 2.3) < 1e-6 && std::abs(zoom->value() - 230) < .1);
                 click("scoreZoomOut");
-                check("Zoom-out reverses zoom-in", std::abs(window.view_->zoom() - 2) < 1e-6);
+                check("Zoom-out reverses zoom-in", std::abs(window.scoreView()->zoom() - 2) < 1e-6);
                 const auto wheel = [&window](QPoint pixelDelta, QPoint angleDelta)
                 {
-                    const QPoint anchor = window.view_->viewport()->rect().center() + QPoint(40, 25);
-                    QWheelEvent event(QPointF(anchor), QPointF(window.view_->viewport()->mapToGlobal(anchor)),
-                                      pixelDelta, angleDelta, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase,
-                                      false);
-                    QApplication::sendEvent(window.view_->viewport(), &event);
+                    const QPoint anchor = window.scoreView()->viewport()->rect().center() + QPoint(40, 25);
+                    QWheelEvent event(QPointF(anchor),
+                                      QPointF(window.scoreView()->viewport()->mapToGlobal(anchor)), pixelDelta,
+                                      angleDelta, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+                    QApplication::sendEvent(window.scoreView()->viewport(), &event);
                 };
-                const QPoint zoomAnchor = window.view_->viewport()->rect().center() + QPoint(40, 25);
-                const auto anchorBefore = window.view_->mapToScene(zoomAnchor);
+                const QPoint zoomAnchor = window.scoreView()->viewport()->rect().center() + QPoint(40, 25);
+                const auto anchorBefore = window.scoreView()->mapToScene(zoomAnchor);
                 wheel({}, QPoint(0, 120));
                 check("Ctrl-wheel keeps the pointer's score position",
-                      std::abs(window.view_->zoom() - 2.3) < 1e-6 &&
-                          QLineF(anchorBefore, window.view_->mapToScene(zoomAnchor)).length() < 2);
-                const auto wheelZoom = window.view_->zoom();
+                      std::abs(window.scoreView()->zoom() - 2.3) < 1e-6 &&
+                          QLineF(anchorBefore, window.scoreView()->mapToScene(zoomAnchor)).length() < 2);
+                const auto wheelZoom = window.scoreView()->zoom();
                 wheel({}, {});
-                check("Zero wheel delta does not shrink score", window.view_->zoom() == wheelZoom);
+                check("Zero wheel delta does not shrink score", window.scoreView()->zoom() == wheelZoom);
                 wheel(QPoint(0, 30), {});
-                check("Pixel-delta trackpad zoom works", window.view_->zoom() > wheelZoom);
-                window.view_->setZoom(50);
+                check("Pixel-delta trackpad zoom works", window.scoreView()->zoom() > wheelZoom);
+                window.scoreView()->setZoom(50);
                 check("Maximum zoom clamps and disables plus",
-                      window.view_->zoom() == ScoreView::MaximumZoom &&
+                      window.scoreView()->zoom() == ScoreView::MaximumZoom &&
                           !window.findChild<QPushButton *>("scoreZoomIn")->isEnabled());
-                window.view_->setZoom(.01);
+                window.scoreView()->setZoom(.01);
                 check("Minimum zoom clamps and disables minus",
-                      window.view_->zoom() == ScoreView::MinimumZoom &&
+                      window.scoreView()->zoom() == ScoreView::MinimumZoom &&
                           !window.findChild<QPushButton *>("scoreZoomOut")->isEnabled());
-                window.view_->setZoom(std::numeric_limits<double>::quiet_NaN());
-                check("Nonfinite zoom is ignored", window.view_->zoom() == ScoreView::MinimumZoom);
+                window.scoreView()->setZoom(std::numeric_limits<double>::quiet_NaN());
+                check("Nonfinite zoom is ignored", window.scoreView()->zoom() == ScoreView::MinimumZoom);
                 click("scoreZoomReset");
-                check("Actual-size button resets scale", window.view_->zoom() == 1 && zoom->value() == 100);
+                check("Actual-size button resets scale", window.scoreView()->zoom() == 1 && zoom->value() == 100);
                 QKeyEvent zoomKey(QEvent::KeyPress, Qt::Key_Plus, Qt::ControlModifier);
-                QApplication::sendEvent(window.view_, &zoomKey);
-                check("Focused Ctrl-plus zooms", std::abs(window.view_->zoom() - 1.15) < 1e-6);
+                QApplication::sendEvent(window.scoreView(), &zoomKey);
+                check("Focused Ctrl-plus zooms", std::abs(window.scoreView()->zoom() - 1.15) < 1e-6);
                 QKeyEvent resetKey(QEvent::KeyPress, Qt::Key_0, Qt::ControlModifier);
-                QApplication::sendEvent(window.view_, &resetKey);
+                QApplication::sendEvent(window.scoreView(), &resetKey);
                 check("Focused Ctrl-zero resets scale without entering rest",
-                      window.view_->zoom() == 1 && scoreToJson(window.project().score) == materialBeforeZoom);
+                      window.scoreView()->zoom() == 1 &&
+                          scoreToJson(window.project().score) == materialBeforeZoom);
                 zoom->setValue(175);
                 trigger("menuPracticeMode");
                 QApplication::processEvents();
                 trigger("menuCorrectionMode");
                 QApplication::processEvents();
-                check("Manual zoom survives preview roundtrip", std::abs(window.view_->zoom() - 1.75) < 1e-6);
+                check("Manual zoom survives preview roundtrip",
+                      std::abs(window.scoreView()->zoom() - 1.75) < 1e-6);
                 click("editorPropertiesToggle");
                 QApplication::processEvents();
                 click("editorPropertiesToggle");
                 QApplication::processEvents();
-                check("Manual zoom survives inspector resize", std::abs(window.view_->zoom() - 1.75) < 1e-6);
+                check("Manual zoom survives inspector resize", std::abs(window.scoreView()->zoom() - 1.75) < 1e-6);
                 QImage originalImage(720, 500, QImage::Format_RGB32);
                 originalImage.fill(Qt::white);
-                window.staffSourceView_->setScore(originalImage, Score{});
-                window.staffScoreTabs_->setTabVisible(1, true);
-                window.staffScoreTabs_->setCurrentIndex(1);
+                editorControl<ScoreView>(window, "staffSourceView")->setScore(originalImage, Score{});
+                editorControl<QTabWidget>(window, "staffScoreTabs")->setTabVisible(1, true);
+                editorControl<QTabWidget>(window, "staffScoreTabs")->setCurrentIndex(1);
                 QApplication::processEvents();
                 zoom->setValue(150);
                 check("Zoom controls target the displayed original view",
-                      window.staffSourceView_->zoom() == 1.5 && window.view_->zoom() == 1.75);
-                window.staffScoreTabs_->setCurrentIndex(0);
-                window.staffScoreTabs_->setTabVisible(1, false);
+                      editorControl<ScoreView>(window, "staffSourceView")->zoom() == 1.5 &&
+                          window.scoreView()->zoom() == 1.75);
+                editorControl<QTabWidget>(window, "staffScoreTabs")->setCurrentIndex(0);
+                editorControl<QTabWidget>(window, "staffScoreTabs")->setTabVisible(1, false);
                 QApplication::processEvents();
                 check("Returning to score restores its independent ratio", zoom->value() == 175);
                 window.resize(1100, 800);
                 QApplication::processEvents();
-                check("Manual zoom survives window resize", window.view_->zoom() == 1.75);
+                check("Manual zoom survives window resize", window.scoreView()->zoom() == 1.75);
                 window.resize(1320, 940);
                 QApplication::processEvents();
                 check("Zoom does not dirty or mutate score",
                       scoreToJson(window.project().score) == materialBeforeZoom &&
                           window.hasUnsavedChanges() == dirtyBeforeZoom);
                 zoom->setValue(100);
-                window.view_->horizontalScrollBar()->setValue(window.view_->horizontalScrollBar()->minimum());
-                window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                window.scoreView()->horizontalScrollBar()->setValue(
+                    window.scoreView()->horizontalScrollBar()->minimum());
+                window.scoreView()->verticalScrollBar()->setValue(
+                    window.scoreView()->verticalScrollBar()->minimum());
                 check("Zoomed screenshot", window.grab().save(folder + "/zoom-100.png"));
                 click("scoreZoomFit");
                 QApplication::processEvents();
                 check("Fit-width resumes automatic fitting",
-                      window.view_->isFittingWidth() && window.view_->horizontalScrollBar()->maximum() == 0);
+                      window.scoreView()->isFittingWidth() &&
+                          window.scoreView()->horizontalScrollBar()->maximum() == 0);
                 check("Zoom controls screenshot", window.grab().save(folder + "/zoom-controls.png"));
 
-                window.themes_.setMode(theme);
+                window.themes().setMode(theme);
 
                 window.resize(980, 700);
                 QApplication::processEvents();
-                window.view_->fitWidth();
+                window.scoreView()->fitWidth();
                 check("Small window retains requested geometry", window.size() == QSize(980, 700));
-                window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                window.scoreView()->verticalScrollBar()->setValue(
+                    window.scoreView()->verticalScrollBar()->minimum());
                 check("Small screenshot", window.grab().save(folder + "/editor-small.png"));
-                auto *header = window.workspaceHeader_;
+                auto *header = editorControl<WorkspaceHeader>(window, "workspaceHeader");
                 check("Document bar remains compact", header->height() <= 60);
                 const auto titleBounds =
                     QRect(header->titleLabel()->mapTo(header, QPoint()), header->titleLabel()->size());
@@ -446,22 +465,23 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 QMetaObject::invokeMethod(title, "editingFinished");
 
                 click("editorKeyboardToggle");
-                check("Keyboard collapses", window.keyboardHost_->isHidden());
+                check("Keyboard collapses",
+                      editorControl<PianoInputPanel>(window, "editorKeyboardHost")->isHidden());
                 click("editorKeyboardToggle");
                 Project empty;
                 empty.generatedNotation = true;
                 empty.score.editorMinimumBars = 4;
                 empty.score.notes.push_back(Note{});
                 window.setProject(empty);
-                window.view_->setZoom(1.25);
+                window.scoreView()->setZoom(1.25);
                 QApplication::processEvents();
                 check("Deferred document layout does not override a newer manual zoom",
-                      window.view_->zoom() == 1.25);
+                      window.scoreView()->zoom() == 1.25);
                 window.setCorrectionMode(true);
                 window.selectNote(0, false);
                 click("editorDeleteNote");
                 check("Last note deletion restores empty slots",
-                      window.project().score.notes.empty() && window.numberedLayout_.slots.size() == 16);
+                      window.project().score.notes.empty() && window.numberedLayout().slots.size() == 16);
                 saveProject(folder + "/empty.jpp", window.project());
                 check("Empty project roundtrip", loadProject(folder + "/empty.jpp").score.notes.empty());
                 Project poly;
@@ -472,19 +492,19 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 poly.score.notes[1].degree = 3;
                 window.setProject(poly);
                 window.setCorrectionMode(true);
-                window.view_->setZoom(.6);
+                window.scoreView()->setZoom(.6);
                 click("voiceAdd");
                 check("Add voice creates authoritative composition",
                       window.project().numberedComposition &&
                           window.project().numberedComposition->voices.size() == 2 &&
-                          window.activeNumberedVoice_ == 2 && window.project().score.notes.empty());
+                          window.materialSelection().activeVoice == 2 && window.project().score.notes.empty());
                 click("editorUndo");
                 check("Undo first voice addition restores legacy document",
                       !window.project().numberedComposition && window.project().score.notes.size() == 2);
                 click("editorRedo");
-                check("Redo voice addition restores empty input origin", window.project().numberedComposition &&
-                                                                             window.activeNumberedVoice_ == 2 &&
-                                                                             window.numberedInputTick_ == 0);
+                check("Redo voice addition restores empty input origin",
+                      window.project().numberedComposition && window.materialSelection().activeVoice == 2 &&
+                          window.materialSelection().inputTick == 0);
                 key(Qt::Key_5);
                 key(Qt::Key_6);
                 check("Entry targets only the selected voice",
@@ -506,7 +526,8 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 auto *voices = window.findChild<QComboBox *>("numberedVoiceSelector");
                 voices->setCurrentIndex(voices->findData(1));
                 check("Voice switch restores its own notes and preserves zoom",
-                      window.project().score.notes[0].degree == 1 && std::abs(window.view_->zoom() - .6) < 1e-6);
+                      window.project().score.notes[0].degree == 1 &&
+                          std::abs(window.scoreView()->zoom() - .6) < 1e-6);
                 const auto &composition = *window.project().numberedComposition;
                 check("Shared measure starts align across voices",
                       std::abs(numberedVoice(composition, 1).notes[0].source.x -
@@ -514,16 +535,16 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                           numberedVoice(composition, 2).notes[0].source.y >
                               numberedVoice(composition, 1).notes[0].source.y);
                 const auto hit =
-                    std::find_if(window.numberedLayout_.notes.begin(), window.numberedLayout_.notes.end(),
+                    std::find_if(window.numberedLayout().notes.begin(), window.numberedLayout().notes.end(),
                                  [](const auto &note) { return note.voiceId == 2 && note.noteIndex == 0; });
-                check("All voice notes have hit identities", hit != window.numberedLayout_.notes.end());
-                const auto point = window.view_->mapFromScene(hit->bounds.center());
+                check("All voice notes have hit identities", hit != window.numberedLayout().notes.end());
+                const auto point = window.scoreView()->mapFromScene(hit->bounds.center());
                 QMouseEvent press(QEvent::MouseButtonPress, QPointF(point),
-                                  QPointF(window.view_->viewport()->mapToGlobal(point)), Qt::LeftButton,
+                                  QPointF(window.scoreView()->viewport()->mapToGlobal(point)), Qt::LeftButton,
                                   Qt::LeftButton, Qt::NoModifier);
-                QApplication::sendEvent(window.view_->viewport(), &press);
+                QApplication::sendEvent(window.scoreView()->viewport(), &press);
                 check("Canvas hit selects voice and note",
-                      window.activeNumberedVoice_ == 2 && window.selected_ == 0);
+                      window.materialSelection().activeVoice == 2 && window.materialSelection().selected == 0);
                 QTimer::singleShot(0, &window,
                                    []
                                    {
@@ -555,7 +576,8 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                       numberedVoice(*window.project().numberedComposition, 2).notes[0].lyric == "低" &&
                           numberedVoice(*window.project().numberedComposition, 1).notes[0].lyric.empty());
                 check("Only one shared instrument control is shown",
-                      !window.programA_->isHidden() && window.programB_->isHidden());
+                      !editorControl<QComboBox>(window, "programA")->isHidden() &&
+                          editorControl<QComboBox>(window, "programB")->isHidden());
                 const auto beforeDelete =
                     numberedCompositionToJson(window.project().score, *window.project().numberedComposition);
                 QTimer::singleShot(0, &window,
@@ -582,7 +604,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                           window.project().numberedComposition->voices[0].id == 1);
                 click("editorUndo");
                 check("Undo restores full voice and marks",
-                      window.activeNumberedVoice_ == 2 &&
+                      window.materialSelection().activeVoice == 2 &&
                           numberedCompositionToJson(window.project().score,
                                                     *window.project().numberedComposition) == beforeDelete);
                 window.selectNote(0, false);
@@ -621,9 +643,10 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 voices->setCurrentIndex(voices->findData(1));
                 check("Selection is not a document edit", !window.hasUnsavedChanges());
                 window.resize(1320, 940);
-                window.view_->fitWidth();
+                window.scoreView()->fitWidth();
                 QApplication::processEvents();
-                window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                window.scoreView()->verticalScrollBar()->setValue(
+                    window.scoreView()->verticalScrollBar()->minimum());
                 check("Multi-voice screenshot", window.grab().save(folder + "/voices.png"));
                 voices->setCurrentIndex(voices->findData(2));
                 window.findChild<QTabWidget *>("editorToolTabs")->setCurrentIndex(4);
@@ -632,16 +655,16 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 check("Mark toolbar screenshot", window.grab().save(folder + "/marks.png"));
                 window.findChild<QTabWidget *>("editorToolTabs")->setCurrentIndex(2);
                 check("Voice toolbar screenshot", window.grab().save(folder + "/voice-tools.png"));
-                const auto voicesTheme = window.themes_.mode();
+                const auto voicesTheme = window.themes().mode();
                 const auto scorePixels = window.project().image;
-                window.themes_.setMode(ThemeMode::Dark);
+                window.themes().setMode(ThemeMode::Dark);
                 QEventLoop settleTheme;
                 QTimer::singleShot(80, &settleTheme, &QEventLoop::quit);
                 settleTheme.exec();
                 check("Theme changes preserve score pixels", window.project().image == scorePixels);
                 check("Rendered voice score image", window.project().image.save(folder + "/voices-score.png"));
                 check("Dark multi-voice screenshot", window.grab().save(folder + "/voices-dark.png"));
-                window.themes_.setMode(voicesTheme);
+                window.themes().setMode(voicesTheme);
                 window.resize(980, 700);
                 QApplication::processEvents();
                 check("Multi-voice narrow layout",
@@ -650,7 +673,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 click("voiceAdd");
                 check("Empty active voice still retains full playback duration",
                       window.project().score.notes.empty() && window.timeline().durationTicks == 960 &&
-                          window.play_->isEnabled());
+                          editorControl<QPushButton>(window, "play")->isEnabled());
 
                 check("Piano is available from the Edit menu and authoring toolbar",
                       window.findChild<QAction *>("menuPianoPerformance") &&
