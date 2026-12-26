@@ -444,6 +444,26 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.scoreView()->verticalScrollBar()->setValue(
                     window.scoreView()->verticalScrollBar()->minimum());
                 check("Small screenshot", window.grab().save(folder + "/editor-small.png"));
+                auto *view = window.scoreView();
+                auto *scroll = view->verticalScrollBar();
+                const auto smallZoom = view->zoom();
+                window.resize(1920, 1080);
+                QApplication::processEvents();
+                const auto &first = window.project().score.notes.front().source;
+                check("Widening in fit-width keeps the first note visible",
+                      view->zoom() > smallZoom && scroll->value() <= scroll->minimum() + 2 &&
+                          view->viewport()->rect().contains(
+                              view->mapFromScene(QRectF(first.x, first.y, first.width, first.height))
+                                  .boundingRect()));
+                scroll->setValue(scroll->minimum() + 150);
+                const auto scrolledTop = view->mapToScene(QPoint()).y();
+                window.resize(1600, 940);
+                QApplication::processEvents();
+                check("Fit-width preserves the manually scrolled position",
+                      scrolledTop > 0 && std::abs(view->mapToScene(QPoint()).y() - scrolledTop) < 3);
+                window.resize(980, 700);
+                QApplication::processEvents();
+                scroll->setValue(scroll->minimum());
                 auto *header = editorControl<WorkspaceHeader>(window, "workspaceHeader");
                 check("Document bar remains compact", header->height() <= 60);
                 const auto titleBounds =
