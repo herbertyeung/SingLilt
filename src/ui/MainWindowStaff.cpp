@@ -704,8 +704,12 @@ void MainWindow::batchEditStaff(int first, int last, bool wholeVoice, int semito
                 throw std::invalid_argument("ui.batch.invalid");
             note.staffSpelling = staffSpellingForPitch(project, note, note.midiPitch);
             if (note.hasImageAnchor)
-                if (auto box = staffAnchorForPitch(project, note, note.midiPitch, note.staffSpelling))
-                    note.source = *box;
+            {
+                const auto box = staffAnchorForPitch(project, note, note.midiPitch, note.staffSpelling);
+                if (!box)
+                    throw std::runtime_error(trText("ui.staff_correction.invalid_position").toStdString());
+                note.source = *box;
+            }
         }
         if (scale < 0 && note.durationTicks % 2)
             throw std::invalid_argument("ui.batch.invalid");
