@@ -12,6 +12,7 @@
 #include "ui/NotationRenderer.h"
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -392,7 +393,8 @@ singlilt::Project cliResult(const QString &executable, const QImage &image, cons
                          process.kill();
                          loop.quit();
                      });
-    process.start(executable, {"--recognize", input, "--vision-endpoint",
+    QFile report(output + ".json");
+    process.start(executable, {"--recognize", input, "--report", report.fileName(), "--vision-endpoint",
                                QString("http://127.0.0.1:%1/v1/chat/completions").arg(server.serverPort()),
                                "--vision-model", "fixture", "--out", output, "--language", "en_US"});
     deadline.start(30000);
@@ -408,7 +410,14 @@ singlilt::Project cliResult(const QString &executable, const QImage &image, cons
     check(process.state() == QProcess::NotRunning && process.exitStatus() == QProcess::NormalExit &&
               process.exitCode() == 0,
           "CLI recognition must accept the single-hand fixture");
-    return singlilt::loadProject(output);
+    const auto project = singlilt::loadProject(output);
+    check(report.open(QIODevice::ReadOnly), "Read CLI recognition report");
+    const auto values = QJsonDocument::fromJson(report.readAll()).object().value("confidence").toArray();
+    check(values.size() == int(project.score.notes.size()), "CLI reports confidence for every guide note");
+    for (int i = 0; i < values.size(); ++i)
+        check(values[i].toDouble(-1) == project.score.notes[std::size_t(i)].confidence.value_or(1.0),
+              "CLI confidence order matches JPP guide order");
+    return project;
 }
 } // namespace
 

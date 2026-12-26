@@ -279,7 +279,10 @@ class WorkspaceProbe final : public QObject
         for (std::size_t i = 0; matches && i < before.size(); ++i)
         {
             if (i >= 3)
-                matches = after[i] == before[i];
+                // Duration changes reflow the remaining measures and image anchors.
+                matches = midiPitch(after[i], 0) == midiPitch(before[i], 0) &&
+                          after[i].durationTicks == before[i].durationTicks &&
+                          after[i].confidence == before[i].confidence;
             else
                 matches = after[i].durationTicks * 2 == before[i].durationTicks &&
                           midiPitch(after[i], 0) == midiPitch(before[i], 0, 12);

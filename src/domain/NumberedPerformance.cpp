@@ -268,7 +268,8 @@ NumberedGuideCorrection correctedNumberedGuide(const Score &score, const StaffPe
 }
 
 NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPerformance &performance,
-                                               std::size_t noteIndex, std::span<const Note> replacements)
+                                               std::size_t noteIndex, std::span<const Note> replacements,
+                                               int chordSemitones)
 {
     const auto originalTimeline = buildTimeline(score);
     if (noteIndex >= score.notes.size() || replacements.empty() ||
@@ -411,6 +412,8 @@ NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPe
         const bool chordTone = note.sourceNoteIndex < 0 && note.staff == performance.primaryStaff && guideEvent &&
                                note.voice == guideEvent->voice && note.startTick == guideEvent->startTick &&
                                note.durationTicks == guideEvent->durationTicks;
+        if (chordTone && oldGuide >= noteIndex && oldGuide - noteIndex < replacements.size())
+            note.midiPitch += chordSemitones;
         if (note.sourceNoteIndex >= 0 || chordTone)
         {
             if (newGuide >= guide.notes.size())
@@ -461,6 +464,7 @@ NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPe
         note.sourceNoteIndex = int(selected);
         note.velocity = guide.baseVelocity;
         note.source = edited.source;
+        note.confidence = edited.confidence;
         note.pageIndex = edited.pageIndex;
         note.hasImageAnchor = edited.hasImageAnchor;
         linked[selected] = int(parts.notes.size());

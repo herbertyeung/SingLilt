@@ -502,7 +502,7 @@ void MainWindow::batchEditNotes()
         if (project.staffPerformance)
         {
             const auto range = std::span(score.notes).subspan(begin, end - begin);
-            auto corrected = correctedNumberedRange(project.score, *project.staffPerformance, begin, range);
+            auto corrected = correctedNumberedRange(project.score, *project.staffPerformance, begin, range, shift);
             project.score = std::move(corrected.score);
             project.staffPerformance = std::move(corrected.performance);
             selected_ = int(corrected.selectedNote);
