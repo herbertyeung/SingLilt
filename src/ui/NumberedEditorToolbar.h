@@ -8,6 +8,7 @@
 #include <functional>
 class QLabel;
 class QTabWidget;
+class QStatusBar;
 namespace singlilt
 {
 class NumberedVoicePanel;
@@ -38,7 +39,8 @@ enum class NumberedEditAction
 class NumberedEditorToolbar final : public QWidget
 {
   public:
-    explicit NumberedEditorToolbar(QWidget *parent = nullptr);
+    explicit NumberedEditorToolbar(QStatusBar &status, QWidget *parent = nullptr);
+    void setVisible(bool visible) override;
     void setImageEditing(bool enabled);
     void setPosition(int bar, double usedBeats, double totalBeats, bool appending = false);
     std::function<void(NumberedEditAction)> actionRequested;

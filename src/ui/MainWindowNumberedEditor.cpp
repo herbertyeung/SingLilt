@@ -30,6 +30,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBoundaryFinder>
 #include <QVBoxLayout>
@@ -184,7 +185,7 @@ void MainWindow::applyNumberedMetadata(Score score)
 
 void MainWindow::createNumberedEditor(QVBoxLayout *layout)
 {
-    editorToolbar_ = new NumberedEditorToolbar;
+    editorToolbar_ = new NumberedEditorToolbar(*statusBar());
     layout->addWidget(editorToolbar_);
     editorToolbar_->hide();
     editorToolbar_->voicePanel()->selected = [this](int id) { selectNumberedVoice(id); };
