@@ -32,7 +32,6 @@
 #include <QSpinBox>
 #include <QTextBoundaryFinder>
 #include <QTimer>
-#include <QUndoCommand>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -41,151 +40,33 @@
 
 namespace singlilt
 {
-namespace
+MaterialSelection MainWindow::materialSelection() const
 {
-class MaterialEdit final : public QUndoCommand
-{
-  public:
-    MaterialEdit(const QString &text, std::function<void()> undo, std::function<void()> redo)
-        : QUndoCommand(text), undo_(std::move(undo)), redo_(std::move(redo))
-    {
-    }
-    void undo() override
-    {
-        undo_();
-    }
-    void redo() override
-    {
-        // The material was already applied by the editor before push().
-        if (firstRedo_)
-            firstRedo_ = false;
-        else
-            redo_();
-    }
-
-  private:
-    std::function<void()> undo_, redo_;
-    bool firstRedo_ = true;
-};
-} // namespace
-
-MainWindow::MaterialState MainWindow::materialState() const
-{
-    MaterialState state{project_.score.notes,
-                        project_.score.repeats,
-                        project_.warnings,
-                        project_.audioSource ? project_.audioSource->lyricTimings
-                                             : std::vector<AudioLyricTiming>{},
-                        selected_,
-                        loopStart_,
-                        loopEnd_,
-                        loopEditRevision_};
-    if (project_.staffPerformance)
-        state.staffProject = project_;
-    state.selectedStaffNote = selectedStaffNote_;
-    state.numberedComposition = project_.numberedComposition;
-    state.activeVoice = activeNumberedVoice_;
-    state.inputTick = numberedInputTick_;
-    return state;
+    return {selected_,  selectedStaffNote_, activeNumberedVoice_, numberedInputTick_,
+            loopStart_, loopEnd_,           loopEditRevision_};
 }
+
+MaterialState MainWindow::materialState() const
+{
+    return session_.history().snapshot(materialSelection());
+}
+
 void MainWindow::commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly)
 {
-    if (project_.numberedComposition)
-        numberedVoice(*project_.numberedComposition, activeNumberedVoice_).notes = project_.score.notes;
-    auto after = materialState();
-    if (before.numberedScore)
-        after.numberedScore = project_.score;
-    materialUndo_.push(new MaterialEdit(
-        trText(key),
-        [this, before, anchorOnly]
-        {
-            if (anchorOnly)
-                restoreStaffAnchorState(before);
-            else
-                restoreMaterialState(before);
-        },
-        [this, after, anchorOnly]
-        {
-            if (anchorOnly)
-                restoreStaffAnchorState(after);
-            else
-                restoreMaterialState(after);
-        }));
-    refreshProjectIdentity();
+    session_.history().commit(before, materialSelection(), trText(key), anchorOnly);
 }
-void MainWindow::restoreStaffAnchorState(const MaterialState &state)
+
+void MainWindow::restoreMaterialView(const MaterialState &state, bool anchorOnly)
 {
-    if (!state.staffProject || !state.staffProject->staffPerformance || !project_.staffPerformance ||
-        state.notes.size() != project_.score.notes.size() ||
-        state.staffProject->staffPerformance->notes.size() != project_.staffPerformance->notes.size())
+    if (anchorOnly)
     {
-        restoreMaterialState(state);
+        selectedStaffNote_ = state.selectedStaffNote;
+        refreshStaffAnchorView();
+        refreshProjectIdentity();
         return;
     }
-    // Anchor undo leaves later instrument, tempo and playback choices intact.
-    for (std::size_t index = 0; index < state.notes.size(); ++index)
-    {
-        project_.score.notes[index].source = state.notes[index].source;
-        project_.score.notes[index].hasImageAnchor = state.notes[index].hasImageAnchor;
-    }
-    for (std::size_t index = 0; index < project_.staffPerformance->notes.size(); ++index)
-    {
-        const auto &stored = state.staffProject->staffPerformance->notes[index];
-        project_.staffPerformance->notes[index].source = stored.source;
-        project_.staffPerformance->notes[index].hasImageAnchor = stored.hasImageAnchor;
-    }
-    for (const auto *key : {"manualImageAnchors", "staffVisualEdits"})
-        if (state.staffProject->processing.contains(key))
-            project_.processing.insert(key, state.staffProject->processing.value(key));
-        else
-            project_.processing.remove(key);
-    selectedStaffNote_ = state.selectedStaffNote;
-    refreshStaffAnchorView();
-    refreshProjectIdentity();
-}
-void MainWindow::restoreMaterialState(const MaterialState &state)
-{
-    if (accompanimentPanel_)
-        accompanimentPanel_->reject();
-    if (state.staffProject)
-    {
-        auto restored = *state.staffProject;
-        // A later instrument/tempo/mix choice is not part of the note correction.
-        restored.score.bpm = project_.score.bpm;
-        restored.practiceMix = project_.practiceMix;
-        restored.practiceSettings = project_.practiceSettings;
-        if (restored.staffPerformance && project_.staffPerformance)
-        {
-            restored.staffPerformance->primaryProgram = project_.staffPerformance->primaryProgram;
-            restored.staffPerformance->otherProgram = project_.staffPerformance->otherProgram;
-        }
-        for (const auto *key : {"tempoNeedsConfirmation", "tempoSource", "confirmedQuarterBpm"})
-            if (project_.processing.contains(key))
-                restored.processing.insert(key, project_.processing.value(key));
-            else
-                restored.processing.remove(key);
-        project_ = std::move(restored);
-    }
-    project_.numberedComposition = state.numberedComposition;
     numberedInputTick_ = state.inputTick;
     activeNumberedVoice_ = state.activeVoice;
-    if (state.numberedScore)
-    {
-        // Instrument and dynamics controls are independent of notation undo.
-        auto restored = *state.numberedScore;
-        restored.versePrograms = project_.score.versePrograms;
-        restored.baseVelocity = project_.score.baseVelocity;
-        restored.accentBeats = project_.score.accentBeats;
-        project_.score = std::move(restored);
-    }
-    else
-    {
-        project_.score.notes = state.notes;
-        project_.score.repeats = state.repeats;
-    }
-    project_.warnings = state.warnings;
-    if (project_.audioSource)
-        project_.audioSource->lyricTimings = state.lyricTimings;
     selected_ = state.selected;
     selectedStaffNote_ = state.selectedStaffNote;
     // Automatic clamping belongs to the material edit; later explicit loop edits do not.
@@ -204,21 +85,21 @@ void MainWindow::undoMaterialEdit()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    materialUndo_.undo();
+    session_.history().undo();
 }
 void MainWindow::redoMaterialEdit()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    materialUndo_.redo();
+    session_.history().redo();
 }
 bool MainWindow::hasNoteDraft() const
 {
-    if (project_.staffImagePlayback && project_.staffPerformance)
+    if (session_.project().staffImagePlayback && session_.project().staffPerformance)
         return !loadingNote_ && staffNoteEditor_ && staffNoteEditor_->hasDraft();
-    if (loadingNote_ || selected_ < 0 || selected_ >= int(project_.score.notes.size()))
+    if (loadingNote_ || selected_ < 0 || selected_ >= int(session_.project().score.notes.size()))
         return false;
-    const auto &note = project_.score.notes[size_t(selected_)];
+    const auto &note = session_.project().score.notes[size_t(selected_)];
     const auto verses = lyricVerses(note);
     const QString a = verses.empty() ? QString() : QString::fromStdString(verses[0]);
     const QString b = verses.size() > 1 ? QString::fromStdString(verses[1]) : QString();
@@ -245,14 +126,14 @@ bool MainWindow::resolveNoteDraft()
         return false;
     if (choice == QMessageBox::Apply)
     {
-        if (project_.staffImagePlayback && project_.staffPerformance)
+        if (session_.project().staffImagePlayback && session_.project().staffPerformance)
             return applyStaffInspectorNote();
         updateNote();
         return !hasNoteDraft();
     }
     else
     {
-        if (project_.staffImagePlayback && project_.staffPerformance)
+        if (session_.project().staffImagePlayback && session_.project().staffPerformance)
         {
             cancelStaffInspectorNote();
             return true;
@@ -267,29 +148,31 @@ void MainWindow::removeNote()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_)
         return;
-    if (project_.staffPerformance)
+    if (session_.project().staffPerformance)
     {
-        setStatus(!project_.staffImagePlayback && project_.notationStyle == NotationStyle::Numbered
-                      ? "ui.staff.numbered_remove_tip" : "ui.staff.guide_only");
+        setStatus(!session_.project().staffImagePlayback &&
+                          session_.project().notationStyle == NotationStyle::Numbered
+                      ? "ui.staff.numbered_remove_tip"
+                      : "ui.staff.guide_only");
         return;
     }
     if (selected_ < 0 || !resolveNoteDraft())
         return;
-    if (project_.numberedComposition)
+    if (session_.project().numberedComposition)
     {
-        auto score = project_.score;
+        auto score = session_.project().score;
         score.notes.erase(score.notes.begin() + selected_);
         const int next = std::min(selected_, int(score.notes.size()) - 1);
         commitNumberedScore(std::move(score), "ui.product.remove_note", next, false);
         return;
     }
-    if (project_.score.notes.size() == 1 && (!numberedEditorActive() || numberedImageReflow_))
+    if (session_.project().score.notes.size() == 1 && (!numberedEditorActive() || numberedImageReflow_))
     {
         showError(QStringLiteral("ui.error.last_note"));
         return;
     }
     // Erasing a note alone would invalidate written measure coverage and timed key anchors.
-    if (!project_.score.writtenMeasures.empty() || !project_.score.keyChanges.empty())
+    if (!session_.project().score.writtenMeasures.empty() || !session_.project().score.keyChanges.empty())
     {
         setStatus("ui.editor.structure_unavailable");
         return;
@@ -297,7 +180,7 @@ void MainWindow::removeNote()
     const auto before = materialState();
     const size_t removed = size_t(selected_);
     int affected = 0;
-    auto &repeats = project_.score.repeats;
+    auto &repeats = session_.project().score.repeats;
     for (auto it = repeats.begin(); it != repeats.end();)
     {
         const bool contains = removed >= it->firstNote && removed < it->endNote;
@@ -316,8 +199,8 @@ void MainWindow::removeNote()
         else
             ++it;
     }
-    project_.score.notes.erase(project_.score.notes.begin() + selected_);
-    selected_ = std::min(selected_, int(project_.score.notes.size()) - 1);
+    session_.project().score.notes.erase(session_.project().score.notes.begin() + selected_);
+    selected_ = std::min(selected_, int(session_.project().score.notes.size()) - 1);
     commitMaterialEdit(before, "ui.product.remove_note");
     loadingNote_ = true;
     rebuild(true);
@@ -335,7 +218,7 @@ void MainWindow::insertNumberedNoteAdjacent(bool before)
         setStatus("ui.editor.select_note");
         return;
     }
-    auto score = project_.score;
+    auto score = session_.project().score;
     if (score.notes.size() >= MaximumScoreNotes || !score.writtenMeasures.empty() || !score.keyChanges.empty())
     {
         setStatus("ui.editor.structure_unavailable");
@@ -372,7 +255,7 @@ void MainWindow::insertNote(QPointF position)
 {
     if (numberedEditorActive())
         return;
-    if (project_.staffPerformance)
+    if (session_.project().staffPerformance)
     {
         setStatus("ui.staff.guide_only");
         return;
@@ -380,10 +263,10 @@ void MainWindow::insertNote(QPointF position)
     const bool numberedImage = canReflowNumberedImage();
     if (!correctionMode_ || !resolveNoteDraft() ||
         (!numberedImageReflow_ &&
-         (position.x() < 0 || position.y() < 0 || position.x() + 18 > project_.image.width() ||
-          position.y() + 24 > project_.image.height())))
+         (position.x() < 0 || position.y() < 0 || position.x() + 18 > session_.project().image.width() ||
+          position.y() + 24 > session_.project().image.height())))
         return;
-    auto &score = project_.score;
+    auto &score = session_.project().score;
     if (score.notes.size() == MaximumScoreNotes ||
         (numberedImage && (!score.writtenMeasures.empty() || !score.keyChanges.empty())))
     {
@@ -465,16 +348,16 @@ void MainWindow::setCorrectionMode(bool correction)
         return;
     }
     correctionMode_ = correction;
-    if (correction && project_.staffImagePlayback)
+    if (correction && session_.project().staffImagePlayback)
     {
         playIntent_ = false;
         player_.pause();
         originalAudio_.pause();
     }
     refreshStaffAnchorEditing();
-    if (correction && project_.staffImagePlayback)
+    if (correction && session_.project().staffImagePlayback)
         setStatus("ui.original_playback.drag_help");
-    inspectorScroll_->setVisible(correction || (project_.staffImagePlayback && selectedStaffNote_ >= 0));
+    inspectorScroll_->setVisible(correction || (session_.project().staffImagePlayback && selectedStaffNote_ >= 0));
     refreshNumberedEditor();
     if (correction)
         correctionModeButton_->setChecked(true);
@@ -485,7 +368,7 @@ void MainWindow::setCorrectionMode(bool correction)
 }
 void MainWindow::refreshReviewStatus()
 {
-    const auto count = std::count_if(project_.score.notes.begin(), project_.score.notes.end(),
+    const auto count = std::count_if(session_.project().score.notes.begin(), session_.project().score.notes.end(),
                                      [](const Note &note) { return note.confidence < NumberedReviewThreshold; });
     if (reviewStatus_)
     {
@@ -503,11 +386,11 @@ void MainWindow::nextUncertainNote()
     if (!resolveNoteDraft())
         return;
     setCorrectionMode(true);
-    const int count = int(project_.score.notes.size());
+    const int count = int(session_.project().score.notes.size());
     for (int offset = 1; offset <= count; ++offset)
     {
         const int index = (std::max(-1, selected_) + offset) % count;
-        if (project_.score.notes[size_t(index)].confidence < NumberedReviewThreshold)
+        if (session_.project().score.notes[size_t(index)].confidence < NumberedReviewThreshold)
         {
             selectNote(index, false);
             view_->setCurrent(index, true);
@@ -515,27 +398,20 @@ void MainWindow::nextUncertainNote()
         }
     }
 }
-void MainWindow::markModified()
-{
-    if (loading_)
-        return;
-    nonMaterialDirty_ = true;
-    refreshProjectIdentity();
-    scheduleNumberedDraft();
-}
 void MainWindow::refreshProjectIdentity()
 {
-    dirty_ = nonMaterialDirty_ || !materialUndo_.isClean();
+    const auto &history = session_.history().stack();
     const QString name =
-        projectPath_.isEmpty() ? trText("ui.product.unsaved_project") : QFileInfo(projectPath_).fileName();
+        session_.path().isEmpty() ? trText("ui.product.unsaved_project") : QFileInfo(session_.path()).fileName();
     if (workspaceHeader_)
-        workspaceHeader_->setDocument(QString::fromStdString(project_.score.title), projectPath_, dirty_);
+        workspaceHeader_->setDocument(QString::fromStdString(session_.project().score.title), session_.path(),
+                                      session_.dirty(), history.cleanIndex() < 0);
     setWindowTitle(trText("ui.window.title").arg(QApplication::applicationVersion()) + " — " + name + "[*]");
-    setWindowModified(dirty_);
+    setWindowModified(session_.dirty());
     if (undoAction_)
-        undoAction_->setEnabled(materialUndo_.canUndo());
+        undoAction_->setEnabled(history.canUndo());
     if (redoAction_)
-        redoAction_->setEnabled(materialUndo_.canRedo());
+        redoAction_->setEnabled(history.canRedo());
 }
 void MainWindow::rememberProject(const QString &path)
 {
@@ -589,10 +465,10 @@ void MainWindow::refreshRecentProjects()
 
 void MainWindow::editLyrics()
 {
-    if (project_.score.notes.empty() || busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() ||
-        !resolveNoteDraft())
+    if (session_.project().score.notes.empty() || busy_ || audioLoading_ || notePreviewLoading_ ||
+        recognition_.audio().isRunning() || !resolveNoteDraft())
         return;
-    if (project_.numberedComposition)
+    if (session_.project().numberedComposition)
     {
         editNumberedLyrics();
         return;
@@ -643,7 +519,7 @@ void MainWindow::editLyrics()
         }
     }
     std::sort(lines.begin(), lines.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    for (auto &note : project_.score.notes)
+    for (auto &note : session_.project().score.notes)
     {
         note.lyric.clear();
         note.verseLyrics = {""};
@@ -664,24 +540,25 @@ void MainWindow::editLyrics()
         }
         for (int i = 0; i < syllables.size() && i < int(notes.size()); ++i)
         {
-            auto &note = project_.score.notes[notes[size_t(i)]];
+            auto &note = session_.project().score.notes[notes[size_t(i)]];
             note.lyric = syllables[i].toStdString();
             note.verseLyrics = {note.lyric};
         }
         if (syllables.size() > int(notes.size()))
-            project_.warnings.append(trText("ui.audio_import.lyrics_overflow"));
+            session_.project().warnings.append(trText("ui.audio_import.lyrics_overflow"));
     };
-    if (!lines.empty() && project_.audioSource)
+    if (!lines.empty() && session_.project().audioSource)
     {
         for (size_t i = 0; i < lines.size(); ++i)
         {
             std::vector<std::size_t> notes;
             const double end =
-                i + 1 < lines.size() ? lines[i + 1].first : project_.audioSource->selectedEndSeconds;
-            for (const auto &timing : project_.audioSource->timings)
+                i + 1 < lines.size() ? lines[i + 1].first : session_.project().audioSource->selectedEndSeconds;
+            for (const auto &timing : session_.project().audioSource->timings)
                 if (timing.startSeconds >= lines[i].first && timing.startSeconds < end &&
-                    timing.sourceNoteIndex >= 0 && timing.sourceNoteIndex < int(project_.score.notes.size()) &&
-                    project_.score.notes[size_t(timing.sourceNoteIndex)].degree != 0)
+                    timing.sourceNoteIndex >= 0 &&
+                    timing.sourceNoteIndex < int(session_.project().score.notes.size()) &&
+                    session_.project().score.notes[size_t(timing.sourceNoteIndex)].degree != 0)
                     notes.push_back(size_t(timing.sourceNoteIndex));
             fill(lines[i].second, notes);
         }
@@ -689,16 +566,17 @@ void MainWindow::editLyrics()
     else
     {
         std::vector<std::size_t> notes;
-        for (size_t i = 0; i < project_.score.notes.size(); ++i)
-            if (project_.score.notes[i].degree != 0 && !(i > 0 && project_.score.notes[i - 1].tieToNext))
+        for (size_t i = 0; i < session_.project().score.notes.size(); ++i)
+            if (session_.project().score.notes[i].degree != 0 &&
+                !(i > 0 && session_.project().score.notes[i - 1].tieToNext))
                 notes.push_back(i);
         QString words = input;
         words.remove(stamps);
         fill(words, notes);
-        project_.warnings.append(trText("ui.audio_import.lyrics_provisional"));
+        session_.project().warnings.append(trText("ui.audio_import.lyrics_provisional"));
     }
-    if (project_.audioSource)
-        project_.audioSource->lyricTimings.clear();
+    if (session_.project().audioSource)
+        session_.project().audioSource->lyricTimings.clear();
     commitMaterialEdit(before, "ui.product.edit_lyrics");
     rebuild(true);
     selectNote(selected_, false);

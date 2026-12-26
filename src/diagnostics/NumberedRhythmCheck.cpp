@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Herbert Yeung
 // SPDX-License-Identifier: MIT
 #include "NumberedRhythmCheck.h"
+#include "NumberedCheckControls.h"
 #include "audio/WaveRenderer.h"
 #include "cli/JsonReport.h"
 #include "domain/NumberedEditing.h"
@@ -11,37 +12,37 @@
 #include "ui/PianoBeatClock.h"
 #include "ui/ScoreView.h"
 #include <QAbstractButton>
-#include <QApplication>
-#include <QSlider>
-#include <QListWidget>
-#include <QMouseEvent>
-#include <QProcess>
-#include <QFile>
-#include <QElapsedTimer>
-#include <QEventLoop>
-#include <QCheckBox>
 #include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QInputDialog>
-#include <QComboBox>
-#include <QSpinBox>
-#include <QDoubleSpinBox>
-#include <QLineEdit>
-#include <QLabel>
-#include <QMessageBox>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QProcess>
 #include <QPushButton>
-#include <QTimer>
-#include <QTemporaryDir>
 #include <QScopeGuard>
-#include <QTabWidget>
 #include <QScrollBar>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QThread>
+#include <QTimer>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -192,20 +193,20 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     return lines == 4;
                 };
                 check("Plain 64th renders four duration lines",
-                      hasFourLines(window.project_.image, window.project_.score.notes[0]));
+                      hasFourLines(window.project().image, window.project().score.notes[0]));
                 check("Dotted 64th renders four lines rather than raw ticks",
-                      hasFourLines(window.project_.image, window.project_.score.notes[1]));
+                      hasFourLines(window.project().image, window.project().score.notes[1]));
                 click("editorDotted");
-                check("Dotted 64th toggles back to 30 ticks", window.project_.score.notes[1].durationTicks == 30);
+                check("Dotted 64th toggles back to 30 ticks", window.project().score.notes[1].durationTicks == 30);
                 click("editorUndo");
-                check("Undo restores dotted 64th duration", window.project_.score.notes[1].durationTicks == 45);
+                check("Undo restores dotted 64th duration", window.project().score.notes[1].durationTicks == 45);
                 for (int index : {0, 1})
                 {
                     window.selectNote(index, false);
-                    const auto before = window.project_.score;
-                    const int history = window.materialUndo_.index();
-                    const int preset = window.inputDuration_;
-                    window.lyricEdit_->setText("keep rhythm draft");
+                    const auto before = window.project().score;
+                    const int history = window.session().history().stack().index();
+                    const int preset = window.inputDuration();
+                    editorControl<QLineEdit>(window, "lyricAEditor")->setText("keep rhythm draft");
                     QTimer::singleShot(0, &window,
                                        []
                                        {
@@ -215,39 +216,40 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                        });
                     click("editorDotted");
                     check("Cancel dotted change preserves model, preset, draft and checked state",
-                          window.project_.score == before && window.inputDuration_ == preset &&
-                              window.materialUndo_.index() == history &&
-                              window.lyricEdit_->text() == "keep rhythm draft" &&
+                          window.project().score == before && window.inputDuration() == preset &&
+                              window.session().history().stack().index() == history &&
+                              editorControl<QLineEdit>(window, "lyricAEditor")->text() == "keep rhythm draft" &&
                               dottedButton->isChecked() == (index == 1));
-                    window.lyricEdit_->setText("");
+                    editorControl<QLineEdit>(window, "lyricAEditor")->setText("");
                 }
                 if (sixtyFourth)
                 {
                     window.selectNumberedInput(75);
                     sixtyFourth->click();
                     QKeyEvent key(QEvent::KeyPress, Qt::Key_5, Qt::NoModifier);
-                    QApplication::sendEvent(window.view_, &key);
+                    QApplication::sendEvent(window.scoreView(), &key);
                     check("64th numeric input writes and advances exact ticks",
-                          window.project_.score.notes.back().durationTicks == 30 &&
-                              numberedDuration(window.project_.score) == 105);
+                          window.project().score.notes.back().durationTicks == 30 &&
+                              numberedDuration(window.project().score) == 105);
                     click("editorDotted");
                     check("Dotted entry preset is 45 ticks",
-                          window.inputDuration_ == 45 && dottedButton->isChecked());
+                          window.inputDuration() == 45 && dottedButton->isChecked());
                     click("editorDotted");
                     check("Dotted entry preset toggles back exactly",
-                          window.inputDuration_ == 30 && !dottedButton->isChecked());
+                          window.inputDuration() == 30 && !dottedButton->isChecked());
                 }
-                saveProject(folder + "/sixty-fourth.jpp", window.project_);
+                saveProject(folder + "/sixty-fourth.jpp", window.project());
                 const auto restored = loadProject(folder + "/sixty-fourth.jpp");
                 check("64th notes survive project reopen",
                       restored.score.notes[0].durationTicks == 30 && restored.score.notes[1].durationTicks == 45);
                 check("Playback time retains sub-beat precision",
-                      std::abs(window.timeline_.secondsAtTick(75) - 0.078125) < 1e-8);
-                check("Rhythm score image saved", window.project_.image.save(folder + "/rhythm-score.png"));
+                      std::abs(window.timeline().secondsAtTick(75) - 0.078125) < 1e-8);
+                check("Rhythm score image saved", window.project().image.save(folder + "/rhythm-score.png"));
                 window.resize(1320, 940);
                 QApplication::processEvents();
-                window.view_->fitWidth();
-                window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                window.scoreView()->fitWidth();
+                window.scoreView()->verticalScrollBar()->setValue(
+                    window.scoreView()->verticalScrollBar()->minimum());
                 check("Native rhythm editor screenshot", window.grab().save(folder + "/rhythm-editor.png"));
 
                 auto *measureRest = window.findChild<QAbstractButton *>("editorBarRest");
@@ -289,35 +291,35 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setProject(repeated);
                     window.setCorrectionMode(true);
                     window.selectNote(4, false);
-                    const auto beforeRest = window.project_.score;
+                    const auto beforeRest = window.project().score;
                     applyRest(1);
-                    const auto edited = window.project_.score;
+                    const auto edited = window.project().score;
                     check("The rest moves the repeat to the same written beats",
                           edited.notes.size() == 9 && edited.repeats == std::vector<RepeatSection>{{1, 5, 2}});
                     click("editorUndo");
-                    check("Undo restores both notes and repeat boundaries", window.project_.score == beforeRest);
+                    check("Undo restores both notes and repeat boundaries", window.project().score == beforeRest);
                     click("editorRedo");
-                    check("Redo restores the remapped repeat", window.project_.score == edited);
+                    check("Redo restores the remapped repeat", window.project().score == edited);
                     QTemporaryDir repeatFiles(folder + "/repeat-XXXXXX");
                     if (!repeatFiles.isValid())
                         throw std::runtime_error("Could not create the measure-rest fixture directory");
                     const auto path = repeatFiles.filePath("repeat.jpp");
-                    window.projectPath_ = path;
-                    window.save();
+                    window.session().setPath(path);
+                    editorControl<QAction>(window, "menuSave")->trigger();
                     window.setProject(loadProject(path));
                     check("The edited repeat survives JPP reopen",
-                          scoreToJson(window.project_.score) == scoreToJson(edited));
+                          scoreToJson(window.project().score) == scoreToJson(edited));
                     std::vector<int> pitches;
-                    for (const auto &event : window.timeline_.events)
+                    for (const auto &event : window.timeline().events)
                         pitches.push_back(event.midiPitch);
                     check("Playback and WAV export repeat only the second bar after reopening",
                           pitches == std::vector<int>{-1, 62, 62, 62, 62, 62, 62, 62, 62, 64, 64, 64, 64} &&
-                              window.timeline_.durationTicks == 7680);
+                              window.timeline().durationTicks == 7680);
                     if (!args.isSet("diagnostic-no-audio"))
                     {
                         AccompanimentPlan plan;
-                        plan.durationTicks = window.timeline_.durationTicks;
-                        const auto wave = renderWave(window.project_.score, window.timeline_, plan,
+                        plan.durationTicks = window.timeline().durationTicks;
+                        const auto wave = renderWave(window.project().score, window.timeline(), plan,
                                                      repeatFiles.filePath("repeat.wav"));
                         check("Offline rendering includes the opening rest and both passes",
                               wave.musicFrames == 8 * wave.sampleRate && wave.rms > 0);
@@ -325,11 +327,13 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     repeated.score.repeats = {{0, 12, 2, 6}};
                     window.setProject(repeated);
                     window.selectNote(5, false);
-                    const auto beforeEnding = window.project_.score;
-                    const int history = window.materialUndo_.index();
+                    const auto beforeEnding = window.project().score;
+                    const int history = window.session().history().stack().index();
                     check("A rest spanning the first ending preserves score, selection and history",
-                          applyRest(2) == 1 && window.project_.score == beforeEnding && window.selected_ == 5 &&
-                              window.materialUndo_.index() == history && !window.hasUnsavedChanges());
+                          applyRest(2) == 1 && window.project().score == beforeEnding &&
+                              window.materialSelection().selected == 5 &&
+                              window.session().history().stack().index() == history &&
+                              !window.hasUnsavedChanges());
 
                     project.score.notes = {Note{}, Note{}};
                     project.score.notes[1].degree = 3;
@@ -343,7 +347,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setCorrectionMode(true);
                     window.selectNote(0, false);
                     const auto before =
-                        numberedCompositionToJson(window.project_.score, *window.project_.numberedComposition);
+                        numberedCompositionToJson(window.project().score, *window.project().numberedComposition);
                     applyRest(1);
                     bool durationChecked = false;
                     for (int ticks : {960, 480, 240, 120, 60, 30})
@@ -351,11 +355,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                                &window, qPrintable(QString("editorDuration%1").arg(ticks)))
                                                ->isChecked();
                     check("Whole-measure rest does not retain a shorter duration highlight", !durationChecked);
-                    const auto &notes = numberedVoice(*window.project_.numberedComposition, 1).notes;
+                    const auto &notes = numberedVoice(*window.project().numberedComposition, 1).notes;
                     check("Measure rest replaces time without shifting the suffix",
                           notes.size() == 2 && notes[0].degree == 0 && notes[0].durationTicks == 1920 &&
                               notes[1].degree == 3 && notes[1].durationTicks == 480);
-                    const auto &other = numberedVoice(*window.project_.numberedComposition, 2).notes;
+                    const auto &other = numberedVoice(*window.project().numberedComposition, 2).notes;
                     check("Other voices retain their written music",
                           other.size() == 1 && other[0].degree == 5 && other[0].durationTicks == 2400);
                     const auto sound = window.activeAccompanimentPlan();
@@ -365,18 +369,19 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                               sound.events[1].startTick == 1920 && sound.durationTicks == 2400);
                     click("editorUndo");
                     check("Undo restores the entire composition",
-                          numberedCompositionToJson(window.project_.score, *window.project_.numberedComposition) ==
-                              before);
+                          numberedCompositionToJson(window.project().score,
+                                                    *window.project().numberedComposition) == before);
                     click("editorRedo");
-                    saveProject(folder + "/measure-rest.jpp", window.project_);
+                    saveProject(folder + "/measure-rest.jpp", window.project());
                     const auto saved = loadProject(folder + "/measure-rest.jpp");
                     check("Measure rest reopens with other voices intact",
                           saved.numberedComposition && saved.numberedComposition->voices[0].notes[0].degree == 0 &&
                               saved.numberedComposition->voices[1].notes[0].durationTicks == 2400);
                     requiredControl<QTabWidget>(&window, "editorToolTabs")->setCurrentIndex(1);
                     QApplication::processEvents();
-                    window.view_->fitWidth();
-                    window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                    window.scoreView()->fitWidth();
+                    window.scoreView()->verticalScrollBar()->setValue(
+                        window.scoreView()->verticalScrollBar()->minimum());
                     check("Native measure-rest editor screenshot",
                           window.grab().save(folder + "/measure-rest-editor.png"));
                     Project crossing = project;
@@ -391,25 +396,26 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setProject(crossing);
                     window.setCorrectionMode(true);
                     window.selectNote(0, false);
-                    const auto unchanged = projectToJson(window.project_);
-                    const int beforeCancel = window.materialUndo_.index();
+                    const auto unchanged = projectToJson(window.project());
+                    const int beforeCancel = window.session().history().stack().index();
                     const int cancelCount = applyRest(2, false);
                     check("Target-measure cancellation is atomic",
-                          cancelCount == 1 && projectToJson(window.project_) == unchanged &&
-                              window.materialUndo_.index() == beforeCancel);
+                          cancelCount == 1 && projectToJson(window.project()) == unchanged &&
+                              window.session().history().stack().index() == beforeCancel);
                     const int targetCount = applyRest(2);
-                    const auto &split = window.project_.score.notes;
+                    const auto &split = window.project().score.notes;
                     check("UI can replace an internal measure of a sustained note",
                           targetCount == 1 && split.size() == 4 && split[0].durationTicks == 1920 &&
                               split[1].degree == 0 && split[1].durationTicks == 1920 &&
                               split[2].durationTicks == 960 && split[2].tieToNext &&
                               split[3].durationTicks == 480);
-                    const auto afterRest = window.project_.score;
-                    const auto afterHistory = window.materialUndo_.index();
+                    const auto afterRest = window.project().score;
+                    const auto afterHistory = window.session().history().stack().index();
                     applyRest(2);
                     check("Repeated target rest keeps selection without adding history",
-                          window.project_.score == afterRest && window.materialUndo_.index() == afterHistory &&
-                              window.selected_ == 1);
+                          window.project().score == afterRest &&
+                              window.session().history().stack().index() == afterHistory &&
+                              window.materialSelection().selected == 1);
 
                     Project wide;
                     wide.generatedNotation = true;
@@ -418,11 +424,12 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     wide.score.beatUnit = 1;
                     window.setProject(wide);
                     window.setCorrectionMode(true);
-                    const auto original = window.project_.score;
-                    const auto historyIndex = window.materialUndo_.index();
+                    const auto original = window.project().score;
+                    const auto historyIndex = window.session().history().stack().index();
                     applyRest(1);
                     check("Oversized rest layout rejects without editing score or history",
-                          window.project_.score == original && window.materialUndo_.index() == historyIndex);
+                          window.project().score == original &&
+                              window.session().history().stack().index() == historyIndex);
                     Project dense;
                     dense.generatedNotation = true;
                     dense.score.editorMinimumBars = 1;
@@ -430,22 +437,23 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setProject(dense);
                     window.setCorrectionMode(true);
                     requiredControl<QTabWidget>(&window, "editorToolTabs")->setCurrentIndex(0);
-                    window.selectNumberedInput(numberedDuration(window.project_.score));
+                    window.selectNumberedInput(numberedDuration(window.project().score));
                     click("editorDuration30");
                     bool rejectedAtomically = false;
                     for (int i = 0; i < 64; ++i)
                     {
-                        const auto beforeScore = window.project_.score;
-                        const auto beforeImage = window.project_.image;
-                        const auto beforeTick = window.numberedInputTick_;
-                        const int beforeHistory = window.materialUndo_.index();
+                        const auto beforeScore = window.project().score;
+                        const auto beforeImage = window.project().image;
+                        const auto beforeTick = window.materialSelection().inputTick;
+                        const int beforeHistory = window.session().history().stack().index();
                         QKeyEvent noteKey(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier);
-                        QApplication::sendEvent(window.view_, &noteKey);
-                        if (window.project_.score == beforeScore)
+                        QApplication::sendEvent(window.scoreView(), &noteKey);
+                        if (window.project().score == beforeScore)
                         {
-                            rejectedAtomically =
-                                window.project_.image == beforeImage && window.numberedInputTick_ == beforeTick &&
-                                window.selected_ == -1 && window.materialUndo_.index() == beforeHistory;
+                            rejectedAtomically = window.project().image == beforeImage &&
+                                                 window.materialSelection().inputTick == beforeTick &&
+                                                 window.materialSelection().selected == -1 &&
+                                                 window.session().history().stack().index() == beforeHistory;
                             break;
                         }
                     }
@@ -482,11 +490,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                   key->setCurrentIndex(key->findData(2));
                                   dialog->accept();
                               });
-                    if (!window.project_.numberedComposition ||
-                        window.project_.numberedComposition->structure.measures.size() < 4)
+                    if (!window.project().numberedComposition ||
+                        window.project().numberedComposition->structure.measures.size() < 4)
                         throw std::runtime_error("Measure dialog did not commit the structured fixture");
                     check("Local tempo integrates from measure boundary",
-                          std::abs(window.timeline_.secondsAtTick(3360) - 5) < 1e-8);
+                          std::abs(window.timeline().secondsAtTick(3360) - 5) < 1e-8);
                     runDialog(repeat,
                               [](QDialog *dialog)
                               {
@@ -497,8 +505,8 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                   dialog->accept();
                               });
                     check("Repeat skips first ending on second pass",
-                          window.timeline_.durationTicks == 9600 &&
-                              std::abs(window.timeline_.durationSeconds() - 16) < 1e-8);
+                          window.timeline().durationTicks == 9600 &&
+                              std::abs(window.timeline().durationSeconds() - 16) < 1e-8);
                     const auto sound = window.activeAccompanimentPlan();
                     check("Both voices follow the same repeat traversal",
                           sound.durationTicks == 9600 &&
@@ -511,15 +519,16 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                               std::any_of(sound.events.begin(), sound.events.end(), [](const auto &event)
                                           { return event.midiPitch == 62 && event.startTick == 1920; }));
                     check("Transport shows the edited performed duration immediately",
-                          window.time_->text().endsWith("00:16"));
+                          editorControl<QLabel>(window, "playbackTime")->text().endsWith("00:16"));
                     window.resize(1320, 940);
                     requiredControl<QTabWidget>(&window, "editorToolTabs")->setCurrentIndex(1);
                     QApplication::processEvents();
-                    window.view_->fitWidth();
-                    window.view_->verticalScrollBar()->setValue(window.view_->verticalScrollBar()->minimum());
+                    window.scoreView()->fitWidth();
+                    window.scoreView()->verticalScrollBar()->setValue(
+                        window.scoreView()->verticalScrollBar()->minimum());
                     check("Structured score and controls render",
                           window.grab().save(folder + "/structured-editor.png"));
-                    saveProject(folder + "/structured.jpp", window.project_);
+                    saveProject(folder + "/structured.jpp", window.project());
                     const auto arrangementReport = folder + "/structured-arrangement.json";
                     QProcess cli;
                     cli.start(QApplication::applicationFilePath(),
@@ -542,7 +551,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                           projectToJson(reopened).value("schemaVersion").toInt() == 8);
                     window.setProject(reopened);
                     check("Reopened score keeps performed clock",
-                          std::abs(window.timeline_.durationSeconds() - 16) < 1e-8);
+                          std::abs(window.timeline().durationSeconds() - 16) < 1e-8);
                     const auto waitFor = [](auto predicate, int timeout)
                     {
                         QEventLoop loop;
@@ -561,53 +570,52 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     };
                     if (!args.isSet("diagnostic-no-audio"))
                     {
-                        window.player_.setPracticeMix({true, true, 0.18, 0.18});
+                        window.player().setPracticeMix({true, true, 0.18, 0.18});
                         window.seekPracticeTick(1800);
                         window.togglePlayback();
                         check("Audio backend starts and crosses the local tempo boundary",
                               waitFor(
-                                  [&]
-                                  {
-                                      return !window.audioLoading_ && window.player_.isPlaying() &&
-                                             window.player_.positionTicks() >= 2040;
+                                  [&] {
+                                      return !window.isAudioLoading() && window.player().isPlaying() &&
+                                             window.player().positionTicks() >= 2040;
                                   },
                                   3500));
                         checks.append(QJsonObject{{"name", "Audio output device"},
-                                                  {"device", window.player_.deviceName()},
-                                                  {"error", window.player_.errorString()},
-                                                  {"passed", window.player_.isPlaying()}});
-                        if (window.player_.isPlaying())
+                                                  {"device", window.player().deviceName()},
+                                                  {"error", window.player().errorString()},
+                                                  {"passed", window.player().isPlaying()}});
+                        if (window.player().isPlaying())
                         {
                             window.togglePlayback();
-                            const auto paused = window.player_.positionTicks();
+                            const auto paused = window.player().positionTicks();
                             waitFor([] { return false; }, 120);
                             check("Pause freezes position after a tempo change",
-                                  !window.player_.isPlaying() && window.player_.positionTicks() == paused);
-                            window.position_->setValue(4920);
-                            window.position_->sliderReleased();
+                                  !window.player().isPlaying() && window.player().positionTicks() == paused);
+                            editorControl<QSlider>(window, "position")->setValue(4920);
+                            editorControl<QSlider>(window, "position")->sliderReleased();
                             window.updatePlayback();
                             check("Seek uses performed time on the second repeat pass",
-                                  window.player_.positionTicks() == 4920 &&
-                                      window.time_->text().startsWith("00:08") && window.playingVerse_ == 1);
+                                  window.player().positionTicks() == 4920 &&
+                                      editorControl<QLabel>(window, "playbackTime")->text().startsWith("00:08") &&
+                                      window.playingVerse() == 1);
                             window.seekPracticeTick(1920);
                             click("practiceLoopStart");
                             window.seekPracticeTick(2160);
                             click("practiceLoopEnd");
-                            window.loop_->setChecked(true);
+                            editorControl<QCheckBox>(window, "practiceLoop")->setChecked(true);
                             window.seekPracticeTick(2100);
                             window.togglePlayback();
                             check("Live loop returns to the specified performed range and keeps playing",
                                   waitFor(
                                       [&]
                                       {
-                                          return !window.audioLoading_ && window.player_.isPlaying() &&
-                                                 window.player_.positionTicks() >= 1920 &&
-                                                 window.player_.positionTicks() < 2080;
+                                          return !window.isAudioLoading() && window.player().isPlaying() &&
+                                                 window.player().positionTicks() >= 1920 &&
+                                                 window.player().positionTicks() < 2080;
                                       },
                                       2500));
-                            window.player_.stop();
-                            window.playIntent_ = false;
-                            window.loop_->setChecked(false);
+                            window.stopPlayback();
+                            editorControl<QCheckBox>(window, "practiceLoop")->setChecked(false);
                         }
                     }
                     bool rangePicker = false;
@@ -646,7 +654,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                             dialog->reject();
                         });
                     check("Visual range selection updates both endpoints and cancelling preserves playback",
-                          rangePicker && window.timeline_.durationSeconds() == 16);
+                          rangePicker && window.timeline().durationSeconds() == 16);
                     if (!rangePicker)
                     {
                         auto failure = checks.last().toObject();
@@ -664,9 +672,9 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                   ending->setCurrentIndex(ending->findData(3));
                                   dialog->accept();
                               });
-                    const auto &editedRepeats = window.project_.numberedComposition->structure.repeats;
+                    const auto &editedRepeats = window.project().numberedComposition->structure.repeats;
                     const bool moved =
-                        editedRepeats.size() == 1 && std::abs(window.timeline_.durationSeconds() - 14) < 1e-8;
+                        editedRepeats.size() == 1 && std::abs(window.timeline().durationSeconds() - 14) < 1e-8;
                     check("Changing an existing repeat start replaces the range rather than adding an overlap",
                           moved);
                     if (moved)
@@ -690,23 +698,23 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                       dialog->reject();
                               });
                     check("Opening inside an existing repeat offers explicit removal",
-                          removed && window.project_.numberedComposition->structure.repeats.empty() &&
-                              window.timeline_.durationSeconds() == 11);
+                          removed && window.project().numberedComposition->structure.repeats.empty() &&
+                              window.timeline().durationSeconds() == 11);
                     if (!removed)
                     {
                         auto result = checks.last().toObject();
                         result.insert("start", removeFirst);
                         result.insert("end", removeLast);
-                        result.insert("inputTick", double(window.numberedInputTick_));
-                        result.insert("selectedNote", window.selected_);
+                        result.insert("inputTick", double(window.materialSelection().inputTick));
+                        result.insert("selectedNote", window.materialSelection().selected);
                         checks[checks.size() - 1] = result;
                     }
                     if (removed)
                     {
                         click("editorUndo");
                         check("Undo restores the removed repeat and performed duration",
-                              window.project_.numberedComposition->structure.repeats.size() == 1 &&
-                                  window.timeline_.durationSeconds() == 16);
+                              window.project().numberedComposition->structure.repeats.size() == 1 &&
+                                  window.timeline().durationSeconds() == 16);
                     }
                     for (int bpm : {90, 0})
                     {
@@ -717,13 +725,13 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                                       requiredControl<QDoubleSpinBox>(dialog, "structureTempo")->setValue(bpm);
                                       dialog->accept();
                                   });
-                        const auto &spec = window.project_.numberedComposition->structure.measures[2];
+                        const auto &spec = window.project().numberedComposition->structure.measures[2];
                         check("Tempo-only edit leaves meter and key inherited",
                               spec.beats == 0 && spec.unit == 0 && spec.tonic == -1 && spec.bpm == bpm);
                     }
                     check("Clearing a tempo override restores inherited clock",
-                          std::abs(window.timeline_.durationSeconds() - 16) < 1e-8);
-                    auto high = window.project_;
+                          std::abs(window.timeline().durationSeconds() - 16) < 1e-8);
+                    auto high = window.project();
                     high.score.tonic = 11;
                     auto &composition = *high.numberedComposition;
                     composition.structure.measures.front().tonic = 0;
@@ -747,15 +755,15 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                               highReloaded.score.notes.front().keyOverride == -1);
                     window.setProject(highReloaded);
                     OptionsContext options;
-                    options.score = window.project_.score;
-                    options.mix = window.project_.practiceMix;
+                    options.score = window.project().score;
+                    options.mix = window.project().practiceMix;
                     options.speed = 1.25;
                     options.transpose = 2;
-                    auto settings = window.settings_;
+                    auto settings = window.appSettings();
                     settings.audioBackend = window.player().audioBackend() == AudioBackend::WindowsMidi ? 1 : 0;
                     check("Settings accept the local key and a legal transpose",
-                          window.applyOptions(settings, options) && window.player_.speed() == 1.25 &&
-                              window.player_.transpose() == 2);
+                          window.applyOptions(settings, options) && window.player().speed() == 1.25 &&
+                              window.player().transpose() == 2);
                     options.speed = 1.5;
                     options.transpose = 8;
                     bool rejected = false;
@@ -768,7 +776,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                         rejected = true;
                     }
                     check("Transpose overflow in the inactive voice rejects the full settings edit",
-                          rejected && window.player_.speed() == 1.25 && window.player_.transpose() == 2);
+                          rejected && window.player().speed() == 1.25 && window.player().transpose() == 2);
                     auto *recover = window.findChild<QAction *>("menuRecoverNumberedDraft");
                     check("File menu exposes authored numbered draft recovery", recover != nullptr);
                     if (recover)
@@ -789,14 +797,14 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                             });
                         qputenv("SINGLILT_NUMBERED_DRAFT_DIRECTORY", draftDirectory.toUtf8());
                         const auto source = folder + "/structured.jpp";
-                        window.projectPath_ = source;
+                        window.session().setPath(source);
                         QFile saved(source);
                         if (!saved.open(QIODevice::ReadOnly))
                             throw std::runtime_error("Draft source fixture could not be read");
                         const auto originalBytes = saved.readAll();
                         saved.close();
-                        window.project_.score.title = "Recovered numbered draft";
-                        window.markModified();
+                        window.session().project().score.title = "Recovered numbered draft";
+                        window.session().markModified();
                         const auto files = [&]
                         { return QDir(draftDirectory).entryList({"numbered-draft-*.jpp"}, QDir::Files); };
                         check("Committed editor changes create a deferred recovery package",
@@ -807,13 +815,13 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                               saved.readAll() == originalBytes);
                         saved.close();
                         {
-                            MainWindow other(window.languageManager_, window.themes_);
+                            MainWindow other(window.languages(), window.themes());
                             other.setProject(Project{});
                             requiredControl<QAction>(&other, "menuRecoverNumberedDraft")->trigger();
                             check("Another window cannot claim an active draft",
-                                  !other.hasUnsavedChanges() && !other.project_.numberedComposition);
+                                  !other.hasUnsavedChanges() && !other.project().numberedComposition);
                         }
-                        const auto lockPath = window.numberedDraftPath_ + ".lock";
+                        const auto lockPath = window.session().numberedDraftPath() + ".lock";
                         QFile lockFile(lockPath);
                         if (!lockFile.open(QIODevice::ReadOnly))
                             throw std::runtime_error("Active draft lock fixture could not be read");
@@ -843,21 +851,21 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                             throw std::runtime_error("Corrupt draft fixture could not be removed");
                         check("Recovery skips a corrupt candidate and reclaims a dead owner lock with both voices "
                               "and repeat timing",
-                              window.project_.score.title == "Recovered numbered draft" &&
-                                  !window.project_.processing.contains("numberedDraft") &&
-                                  window.projectPath_.isEmpty() && window.hasUnsavedChanges() &&
-                                  window.project_.numberedComposition &&
-                                  window.project_.numberedComposition->voices.size() == 2 &&
-                                  window.timeline_.durationSeconds() == 16);
-                        window.projectPath_ = folder + "/draft-saved.jpp";
-                        window.save();
+                              window.project().score.title == "Recovered numbered draft" &&
+                                  !window.project().processing.contains("numberedDraft") &&
+                                  window.session().path().isEmpty() && window.hasUnsavedChanges() &&
+                                  window.project().numberedComposition &&
+                                  window.project().numberedComposition->voices.size() == 2 &&
+                                  window.timeline().durationSeconds() == 16);
+                        window.session().setPath(folder + "/draft-saved.jpp");
+                        editorControl<QAction>(window, "menuSave")->trigger();
                         check("Successful explicit save retires the recovered snapshot",
                               !window.hasUnsavedChanges() && files().empty() && !QFileInfo::exists(lockPath) &&
-                                  QFileInfo::exists(window.projectPath_));
+                                  QFileInfo::exists(window.session().path()));
                         window.setProject(reopened);
-                        window.project_.score.title = "Discarded numbered draft";
-                        window.markModified();
-                        window.saveNumberedDraft();
+                        window.session().project().score.title = "Discarded numbered draft";
+                        window.session().markModified();
+                        window.session().saveNumberedDraft();
                         const bool draftWasPresent = files().size() == 1;
                         QTimer::singleShot(
                             0, &window,
@@ -871,10 +879,10 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                         check("Explicit discard retires the numbered draft without recreating it",
                               draftWasPresent && discarded && files().empty());
                         {
-                            MainWindow teardown(window.languageManager_, window.themes_);
+                            MainWindow teardown(window.languages(), window.themes());
                             teardown.setProject(reopened);
-                            teardown.project_.score.title = "Draft on teardown";
-                            teardown.markModified();
+                            teardown.session().project().score.title = "Draft on teardown";
+                            teardown.session().markModified();
                         }
                         const auto pendingDrafts = files();
                         check("Destruction flushes a pending committed draft without a close event",

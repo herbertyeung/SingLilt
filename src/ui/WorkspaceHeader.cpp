@@ -103,11 +103,12 @@ void WorkspaceHeader::setActions(QAction *open, QAction *create, QAction *save, 
     retranslate();
 }
 
-void WorkspaceHeader::setDocument(const QString &title, const QString &path, bool modified)
+void WorkspaceHeader::setDocument(const QString &title, const QString &path, bool modified, bool limitedUndo)
 {
     titleText_ = title;
     path_ = path;
     modified_ = modified;
+    limitedUndo_ = limitedUndo;
     retranslate();
 }
 
@@ -128,9 +129,10 @@ void WorkspaceHeader::retranslate()
 {
     edit_->setText(trText("ui.workspace.return_editor"));
     preview_->setText(trText(authoring_ ? "ui.editor.preview_mode" : "ui.product.practice_mode"));
-    const char *state = path_.isEmpty() ? "ui.editor.unsaved"
-                        : modified_     ? "ui.editor.modified"
-                                        : "ui.editor.saved";
+    const char *state = limitedUndo_      ? "ui.editor.limited_undo"
+                        : path_.isEmpty() ? "ui.editor.unsaved"
+                        : modified_       ? "ui.editor.modified"
+                                          : "ui.editor.saved";
     identity_->setText(trText(state));
     identity_->setToolTip(path_.isEmpty() ? trText("ui.product.unsaved_project") : path_);
     identity_->setProperty("modified", modified_);

@@ -39,6 +39,7 @@ set(APP_FILES
     src/platform/GpuBackendProbe.h src/platform/GpuBackendProbe.cpp
     src/recognition/RuntimeModuleDownloader.h src/recognition/RuntimeModuleDownloader.cpp
     src/diagnostics/NumberedRhythmCheck.h src/diagnostics/NumberedRhythmCheck.cpp
+    src/diagnostics/NumberedCheckControls.h
     src/diagnostics/NumberedReviewCheck.h src/diagnostics/NumberedReviewCheck.cpp
     src/ui/NumberedVoicePanel.h src/ui/NumberedVoicePanel.cpp
     src/ui/NumberedCompositionRenderer.cpp src/ui/MainWindowComposition.cpp src/ui/MainWindowNumberedStructure.cpp
@@ -61,6 +62,9 @@ set(APP_FILES
     src/ui/ThemeManager.h src/ui/ThemeManager.cpp
     src/diagnostics/NativeStaffProcessCheck.h src/diagnostics/NativeStaffProcessCheck.cpp
     src/settings/LegacyMigration.h src/settings/LegacyMigration.cpp
+    src/application/ProjectSession.h src/application/ProjectSession.cpp
+    src/application/RecognitionCoordinator.h src/application/RecognitionCoordinator.cpp
+    src/application/MaterialHistory.h src/application/MaterialHistory.cpp
     src/application/StaffAnchorCorrection.h src/application/StaffAnchorCorrection.cpp
     src/application/StaffNoteEditing.h src/application/StaffNoteEditing.cpp
     src/application/StaffPositionMapping.h src/application/StaffPositionMapping.cpp

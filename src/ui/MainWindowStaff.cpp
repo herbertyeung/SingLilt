@@ -130,19 +130,20 @@ int findEditedStaffNote(const Project &project, const StaffPerformanceNote &note
 
 void MainWindow::selectStaffNote(int index)
 {
-    if (!project_.staffPerformance || index < 0 || index >= int(project_.staffPerformance->notes.size()) ||
-        busy_ || audioLoading_ || notePreviewLoading_)
+    if (!session_.project().staffPerformance || index < 0 ||
+        index >= int(session_.project().staffPerformance->notes.size()) || busy_ || audioLoading_ ||
+        notePreviewLoading_)
         return;
-    if (!project_.staffImagePlayback && project_.notationStyle == NotationStyle::Numbered)
+    if (!session_.project().staffImagePlayback && session_.project().notationStyle == NotationStyle::Numbered)
     {
-        const auto &selected = project_.staffPerformance->notes[std::size_t(index)];
+        const auto &selected = session_.project().staffPerformance->notes[std::size_t(index)];
         const auto anchor = selected.source;
         const int staff = selected.staff, page = selected.pageIndex;
         const auto voice = selected.voice;
         const bool linked = selected.sourceNoteIndex >= 0;
         if (!resolveNoteDraft())
             return;
-        const auto &notes = project_.staffPerformance->notes;
+        const auto &notes = session_.project().staffPerformance->notes;
         const auto current =
             std::find_if(notes.begin(), notes.end(),
                          [&](const StaffPerformanceNote &note)
@@ -155,7 +156,7 @@ void MainWindow::selectStaffNote(int index)
         if (!linked || current == notes.end())
         {
             selectNote(-1, false);
-            const auto &measures = project_.score.writtenMeasures;
+            const auto &measures = session_.project().score.writtenMeasures;
             auto measure = measures.end();
             if (current != notes.end())
                 measure = std::find_if(measures.begin(), measures.end(),
@@ -178,44 +179,46 @@ void MainWindow::selectStaffNote(int index)
         if (selected_ != guideIndex || hasNoteDraft() || correctionMode_)
             return;
         const int verse = verseView_->currentData().toInt();
-        auto event = std::find_if(
-            timeline_.events.begin(), timeline_.events.end(), [guideIndex, verse](const TimelineEvent &entry)
-            { return entry.sourceNoteIndex == std::size_t(guideIndex) && entry.verseIndex == verse; });
-        if (event == timeline_.events.end())
-            event = std::find_if(timeline_.events.begin(), timeline_.events.end(),
+        auto event =
+            std::find_if(timeline().events.begin(), timeline().events.end(),
+                         [guideIndex, verse](const TimelineEvent &entry) {
+                             return entry.sourceNoteIndex == std::size_t(guideIndex) && entry.verseIndex == verse;
+                         });
+        if (event == timeline().events.end())
+            event = std::find_if(timeline().events.begin(), timeline().events.end(),
                                  [guideIndex](const TimelineEvent &entry)
                                  { return entry.sourceNoteIndex == std::size_t(guideIndex); });
-        if (event != timeline_.events.end())
+        if (event != timeline().events.end())
             seekPracticeTick(event->startTick);
         if ((!player_.isPlaying() || !player_.practiceMix().melodyEnabled) && !originalAudio_.isPlaying())
             auditionStaffNote(*current);
         return;
     }
-    if (project_.staffImagePlayback && !loadingNote_ && hasNoteDraft())
+    if (session_.project().staffImagePlayback && !loadingNote_ && hasNoteDraft())
     {
         if (index == selectedStaffNote_)
             return;
-        const auto requested = project_.staffPerformance->notes[std::size_t(index)];
+        const auto requested = session_.project().staffPerformance->notes[std::size_t(index)];
         if (!resolveNoteDraft())
         {
             view_->setSelectedStaffNote(selectedStaffNote_);
             return;
         }
-        index = findEditedStaffNote(project_, requested);
+        index = findEditedStaffNote(session_.project(), requested);
         if (index < 0)
             return;
     }
-    const auto &note = project_.staffPerformance->notes[std::size_t(index)];
-    if (!project_.staffPages.empty() && note.pageIndex != staffPageIndex_)
+    const auto &note = session_.project().staffPerformance->notes[std::size_t(index)];
+    if (!session_.project().staffPages.empty() && note.pageIndex != staffPageIndex_)
         setStaffPage(note.pageIndex);
-    if (project_.staffImagePlayback)
+    if (session_.project().staffImagePlayback)
         selectedStaffNote_ = index;
-    if (correctionMode_ && project_.staffImagePlayback)
+    if (correctionMode_ && session_.project().staffImagePlayback)
     {
         view_->setSelectedStaffNote(index);
         noteTitle_->setText(trText("ui.original_playback.selected")
                                 .arg(index + 1)
-                                .arg(project_.staffPerformance->notes.size())
+                                .arg(session_.project().staffPerformance->notes.size())
                                 .arg(note.midiPitch)
                                 .arg(note.staff)
                                 .arg(QString::fromStdString(note.voice)));
@@ -224,14 +227,14 @@ void MainWindow::selectStaffNote(int index)
         return;
     }
     std::int64_t sourceTick = 0;
-    for (std::size_t guide = 0; guide < project_.score.notes.size(); ++guide)
+    for (std::size_t guide = 0; guide < session_.project().score.notes.size(); ++guide)
     {
-        const auto end = sourceTick + project_.score.notes[guide].durationTicks;
+        const auto end = sourceTick + session_.project().score.notes[guide].durationTicks;
         if (note.startTick < end)
         {
-            const auto event = std::find_if(timeline_.events.begin(), timeline_.events.end(),
+            const auto event = std::find_if(timeline().events.begin(), timeline().events.end(),
                                             [guide](const auto &value) { return value.sourceNoteIndex == guide; });
-            if (event != timeline_.events.end())
+            if (event != timeline().events.end())
                 player_.seek(event->startTick + note.startTick - sourceTick);
             selectNote(int(guide), false);
             break;
@@ -239,11 +242,12 @@ void MainWindow::selectStaffNote(int index)
         sourceTick = end;
     }
     if (!player_.isPlaying())
-        player_.previewNote(
-            note.midiPitch + player_.transpose() + project_.score.tonic - project_.staffPerformance->sourceTonic,
-            note.staff == project_.staffPerformance->primaryStaff ? project_.staffPerformance->primaryProgram
-                                                                  : project_.staffPerformance->otherProgram,
-            note.velocity);
+        player_.previewNote(note.midiPitch + player_.transpose() + session_.project().score.tonic -
+                                session_.project().staffPerformance->sourceTonic,
+                            note.staff == session_.project().staffPerformance->primaryStaff
+                                ? session_.project().staffPerformance->primaryProgram
+                                : session_.project().staffPerformance->otherProgram,
+                            note.velocity);
     refreshStaffAnchorEditing();
 }
 void MainWindow::refreshStaffAnchorEditing()
@@ -258,39 +262,46 @@ void MainWindow::refreshStaffAnchorEditing()
     const auto *timingDrag = findChild<QCheckBox *>("staffTimingDrag");
     view_->setTimingEditingEnabled(enabled && timingDrag && timingDrag->isChecked());
     if (!staffNoteEditor_ || !staffNoteEditor_->hasDraft())
-        view_->setStaffVisualEdits(project_.processing.value("staffVisualEdits").toArray());
+        view_->setStaffVisualEdits(session_.project().processing.value("staffVisualEdits").toArray());
     for (const auto *name : {"staffPitchDrag", "staffTimingDrag"})
         if (auto *control = findChild<QCheckBox *>(name))
         {
-            control->setVisible(project_.staffImagePlayback && project_.staffPerformance.has_value());
+            control->setVisible(session_.project().staffImagePlayback &&
+                                session_.project().staffPerformance.has_value());
             control->setEnabled(enabled);
         }
     view_->setSelectedStaffNote(canEditOriginalStaff(true) ? selectedStaffNote_ : -1);
-    if (project_.staffImagePlayback)
+    if (session_.project().staffImagePlayback)
         view_->setToolTip(trText(enabled ? "ui.original_playback.drag_help" : "ui.original_playback.help"));
     if (auto *hint = findChild<QLabel *>("inspectorHint"))
-        bindText(hint, project_.staffImagePlayback ? "ui.original_playback.inspector_help" : "ui.inspector.hint");
+        bindText(hint, session_.project().staffImagePlayback ? "ui.original_playback.inspector_help"
+                                                             : "ui.inspector.hint");
     for (const auto *name : {"staffImageAddNote", "staffImageDeleteNote", "staffImageNoteAudition"})
         if (auto *button = findChild<QPushButton *>(name))
         {
-            button->setVisible(project_.staffImagePlayback && project_.staffPerformance.has_value());
+            button->setVisible(session_.project().staffImagePlayback &&
+                               session_.project().staffPerformance.has_value());
             const bool selection =
-                project_.staffPerformance && selectedStaffNote_ >= 0 &&
-                selectedStaffNote_ < int(project_.staffPerformance->notes.size()) &&
-                project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex == staffPageIndex_ &&
+                session_.project().staffPerformance && selectedStaffNote_ >= 0 &&
+                selectedStaffNote_ < int(session_.project().staffPerformance->notes.size()) &&
+                session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex ==
+                    staffPageIndex_ &&
                 (QString::fromLatin1(name) != "staffImageDeleteNote" ||
-                 project_.staffPerformance->notes.size() > 1);
+                 session_.project().staffPerformance->notes.size() > 1);
             button->setEnabled(enabled && (QString::fromLatin1(name) == "staffImageAddNote" || selection));
         }
 }
 bool MainWindow::canEditOriginalStaff(bool allowDraft) const
 {
-    return correctionMode_ && project_.staffImagePlayback && project_.staffPerformance &&
-           project_.processing.value("local").toBool() && !busy_ && !audioLoading_ && !notePreviewLoading_ &&
-           !classroom_ && (allowDraft || !hasNoteDraft()) && !localStaffTask_.isRunning() &&
-           localStaffTask_.state() != LocalStaffRecognitionTask::State::Ready && !cloudTask_.isRunning() &&
-           cloudTask_.state() != CloudRecognitionTask::State::Ready && !audioTask_.isRunning() &&
-           audioTask_.state() != AudioTranscriptionTask::State::Ready && !player_.isPlaying() &&
+    return correctionMode_ && session_.project().staffImagePlayback && session_.project().staffPerformance &&
+           session_.project().processing.value("local").toBool() && !busy_ && !audioLoading_ &&
+           !notePreviewLoading_ && !classroom_ && (allowDraft || !hasNoteDraft()) &&
+           !recognition_.staff().isRunning() &&
+           recognition_.staff().state() != LocalStaffRecognitionTask::State::Ready &&
+           !recognition_.cloud().isRunning() &&
+           recognition_.cloud().state() != CloudRecognitionTask::State::Ready &&
+           !recognition_.audio().isRunning() &&
+           recognition_.audio().state() != AudioTranscriptionTask::State::Ready && !player_.isPlaying() &&
            !originalAudio_.isPlaying();
 }
 
@@ -299,12 +310,13 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
     if (!canEditOriginalStaff())
         return;
     if (sameBeatReference &&
-        (*sameBeatReference < 0 || std::size_t(*sameBeatReference) >= project_.staffPerformance->notes.size() ||
-         project_.staffPerformance->notes[std::size_t(*sameBeatReference)].pageIndex != staffPageIndex_))
+        (*sameBeatReference < 0 ||
+         std::size_t(*sameBeatReference) >= session_.project().staffPerformance->notes.size() ||
+         session_.project().staffPerformance->notes[std::size_t(*sameBeatReference)].pageIndex != staffPageIndex_))
         return;
-    const QImage &image = project_.staffPages.empty()
-                              ? project_.image
-                              : project_.staffPages[std::size_t(staffPageIndex_)].sourceImage;
+    const QImage &image = session_.project().staffPages.empty()
+                              ? session_.project().image
+                              : session_.project().staffPages[std::size_t(staffPageIndex_)].sourceImage;
     if (!QRectF(image.rect()).contains(position))
         return;
     try
@@ -312,11 +324,11 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
         const StaffPerformanceNote *reference = nullptr;
         if (sameBeatReference)
         {
-            reference = &project_.staffPerformance->notes[std::size_t(*sameBeatReference)];
+            reference = &session_.project().staffPerformance->notes[std::size_t(*sameBeatReference)];
             position.setX(reference->source.x + reference->source.width / 2);
         }
         double closest = std::numeric_limits<double>::max();
-        for (const auto &note : project_.staffPerformance->notes)
+        for (const auto &note : session_.project().staffPerformance->notes)
             if (!sameBeatReference && note.pageIndex == staffPageIndex_ && note.hasImageAnchor)
             {
                 const QPointF center(note.source.x + note.source.width / 2,
@@ -342,14 +354,14 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
         }
         else
         {
-            const auto measure =
-                std::find_if(project_.score.writtenMeasures.begin(), project_.score.writtenMeasures.end(),
-                             [this](const auto &entry) { return entry.pageIndex == staffPageIndex_; });
-            if (measure == project_.score.writtenMeasures.end())
+            const auto measure = std::find_if(
+                session_.project().score.writtenMeasures.begin(), session_.project().score.writtenMeasures.end(),
+                [this](const auto &entry) { return entry.pageIndex == staffPageIndex_; });
+            if (measure == session_.project().score.writtenMeasures.end())
                 return;
             draft.startTick = measure->startTick;
             draft.durationTicks = std::min<std::int64_t>(TicksPerQuarter, measure->durationTicks);
-            draft.staff = project_.staffPerformance->primaryStaff;
+            draft.staff = session_.project().staffPerformance->primaryStaff;
         }
         const double width = reference ? reference->source.width : std::max(8.0, image.width() / 100.0);
         const double height = reference ? reference->source.height : width * 0.7;
@@ -358,18 +370,20 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
                         std::min(width, double(image.width())), std::min(height, double(image.height()))};
         draft.hasImageAnchor = true;
 
-        auto hint = suggestStaffNoteAt(project_, staffPageIndex_, position, sameBeatReference);
+        auto hint = suggestStaffNoteAt(session_.project(), staffPageIndex_, position, sameBeatReference);
         if (sameBeatReference && hint && reference && hint->note.midiPitch == reference->midiPitch)
         {
             for (int step = 1; step <= 12; ++step)
             {
                 const QPointF above(position.x(), reference->source.y + reference->source.height / 2 -
                                                       step * hint->lineSpacing / 2);
-                const auto candidate = suggestStaffNoteAt(project_, staffPageIndex_, above, sameBeatReference);
+                const auto candidate =
+                    suggestStaffNoteAt(session_.project(), staffPageIndex_, above, sameBeatReference);
                 if (!candidate)
                     break;
                 const bool occupied =
-                    std::any_of(project_.staffPerformance->notes.begin(), project_.staffPerformance->notes.end(),
+                    std::any_of(session_.project().staffPerformance->notes.begin(),
+                                session_.project().staffPerformance->notes.end(),
                                 [&](const auto &note)
                                 {
                                     return note.staff == candidate->note.staff &&
@@ -389,29 +403,29 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
         const bool timingAvailable = (hint && hint->timingSuggested) || sameBeatReference.has_value();
         const bool chord = (hint && hint->sameBeat) || sameBeatReference.has_value();
         const auto suggested = draft;
-        StaffNoteDialog dialog(project_, draft, this);
+        StaffNoteDialog dialog(session_.project(), draft, this);
         QString timingMessage = trText("ui.original_playback.timing_manual");
         if (timingAvailable)
         {
             const auto measure =
-                std::find_if(project_.score.writtenMeasures.begin(), project_.score.writtenMeasures.end(),
-                             [&](const auto &entry)
-                             {
+                std::find_if(session_.project().score.writtenMeasures.begin(),
+                             session_.project().score.writtenMeasures.end(),
+                             [&](const auto &entry) {
                                  return draft.startTick >= entry.startTick &&
                                         draft.startTick < entry.startTick + entry.durationTicks;
                              });
-            if (measure != project_.score.writtenMeasures.end())
+            if (measure != session_.project().score.writtenMeasures.end())
             {
                 timingMessage =
                     trText(chord ? "ui.original_playback.timing_chord" : "ui.original_playback.timing_distance")
-                        .arg(std::distance(project_.score.writtenMeasures.begin(), measure) + 1)
+                        .arg(std::distance(session_.project().score.writtenMeasures.begin(), measure) + 1)
                         .arg(double(draft.startTick - measure->startTick) / TicksPerQuarter, 0, 'g', 8)
                         .arg(double(draft.durationTicks) / TicksPerQuarter, 0, 'g', 8);
                 if (!chord && hint && hint->timingReferenceIndex >= 0 &&
-                    std::size_t(hint->timingReferenceIndex) < project_.staffPerformance->notes.size())
+                    std::size_t(hint->timingReferenceIndex) < session_.project().staffPerformance->notes.size())
                 {
                     const auto &clockReference =
-                        project_.staffPerformance->notes[std::size_t(hint->timingReferenceIndex)];
+                        session_.project().staffPerformance->notes[std::size_t(hint->timingReferenceIndex)];
                     timingMessage =
                         timingMessage
                             .arg(draft.source.x + draft.source.width / 2 - clockReference.source.x -
@@ -425,7 +439,7 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
         dialog.auditionRequested = [this](const auto &note) { auditionStaffNote(note); };
         dialog.draftPreviewChanged = [this](const auto &note)
         {
-            auto preview = project_;
+            auto preview = session_.project();
             preview.staffPerformance->notes.push_back(note);
             recordStaffVisualEdit(preview, nullptr, note);
             view_->setStaffPerformance(&*preview.staffPerformance);
@@ -470,14 +484,14 @@ void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatRef
 
 void MainWindow::deleteStaffNote(int index)
 {
-    if (!canEditOriginalStaff() || index < 0 || index >= int(project_.staffPerformance->notes.size()) ||
-        project_.staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_ ||
-        project_.staffPerformance->notes.size() <= 1)
+    if (!canEditOriginalStaff() || index < 0 || index >= int(session_.project().staffPerformance->notes.size()) ||
+        session_.project().staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_ ||
+        session_.project().staffPerformance->notes.size() <= 1)
         return;
     try
     {
-        const auto removed = project_.staffPerformance->notes[std::size_t(index)];
-        auto corrected = deletedStaffNote(project_, index);
+        const auto removed = session_.project().staffPerformance->notes[std::size_t(index)];
+        auto corrected = deletedStaffNote(session_.project(), index);
         QJsonArray visual;
         for (const auto &entry : corrected.processing.value("staffVisualEdits").toArray())
             if (!matchesStaffEdit(entry.toObject(), removed))
@@ -494,30 +508,31 @@ void MainWindow::deleteStaffNote(int index)
 
 void MainWindow::auditionStaffNote(const StaffPerformanceNote &note)
 {
-    if (!project_.staffPerformance || busy_ || audioLoading_)
+    if (!session_.project().staffPerformance || busy_ || audioLoading_)
         return;
-    const auto &performance = *project_.staffPerformance;
+    const auto &performance = *session_.project().staffPerformance;
     const int program =
         note.staff == performance.primaryStaff ? performance.primaryProgram : performance.otherProgram;
-    const int pitch = note.midiPitch + player_.transpose() + project_.score.tonic - performance.sourceTonic;
+    const int pitch =
+        note.midiPitch + player_.transpose() + session_.project().score.tonic - performance.sourceTonic;
     if (!player_.previewNote(pitch, program, note.velocity))
         setStatusMessage(player_.errorString());
 }
 
 void MainWindow::moveStaffNote(int index, const SourceRect &anchor, bool pitchEditing, bool timingEditing)
 {
-    if (!canEditOriginalStaff() || index < 0 || index >= int(project_.staffPerformance->notes.size()) ||
-        project_.staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_)
+    if (!canEditOriginalStaff() || index < 0 || index >= int(session_.project().staffPerformance->notes.size()) ||
+        session_.project().staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_)
         return;
     try
     {
-        const auto before = project_.staffPerformance->notes[std::size_t(index)];
+        const auto before = session_.project().staffPerformance->notes[std::size_t(index)];
         QPointF center(anchor.x + anchor.width / 2, anchor.y + anchor.height / 2);
         auto edited = before;
         edited.source = anchor;
         if (timingEditing && std::abs(anchor.x - before.source.x) > 0.000001)
         {
-            const auto timing = suggestStaffTimingMove(project_, index, center);
+            const auto timing = suggestStaffTimingMove(session_.project(), index, center);
             if (!timing)
             {
                 refreshStaffAnchorView();
@@ -532,7 +547,7 @@ void MainWindow::moveStaffNote(int index, const SourceRect &anchor, bool pitchEd
         {
             auto context = before;
             context.startTick = edited.startTick;
-            const auto pitch = suggestStaffNotePosition(project_, context, center);
+            const auto pitch = suggestStaffNotePosition(session_.project(), context, center);
             if (!pitch)
             {
                 refreshStaffAnchorView();
@@ -543,7 +558,7 @@ void MainWindow::moveStaffNote(int index, const SourceRect &anchor, bool pitchEd
             edited.staffSpelling = pitch->note.staffSpelling;
             edited.source = pitch->note.source;
         }
-        auto corrected = updatedStaffNote(project_, index, edited);
+        auto corrected = updatedStaffNote(session_.project(), index, edited);
         const int selected = findEditedStaffNote(corrected, edited);
         if (selected < 0)
             throw std::runtime_error(trText("ui.staff_correction.invalid_note").toStdString());
@@ -554,20 +569,20 @@ void MainWindow::moveStaffNote(int index, const SourceRect &anchor, bool pitchEd
         if (edited.startTick != before.startTick)
         {
             const auto measure =
-                std::find_if(project_.score.writtenMeasures.begin(), project_.score.writtenMeasures.end(),
-                             [&](const auto &entry)
-                             {
+                std::find_if(session_.project().score.writtenMeasures.begin(),
+                             session_.project().score.writtenMeasures.end(),
+                             [&](const auto &entry) {
                                  return edited.startTick >= entry.startTick &&
                                         edited.startTick < entry.startTick + entry.durationTicks;
                              });
-            if (measure != project_.score.writtenMeasures.end())
+            if (measure != session_.project().score.writtenMeasures.end())
                 setStatus(
                     "ui.original_playback.timing_moved",
                     {QString::number(double(edited.startTick - measure->startTick) / TicksPerQuarter, 'g', 8)});
         }
         else
             setStatus("ui.original_playback.pitch_moved");
-        auditionStaffNote(project_.staffPerformance->notes[std::size_t(selected)]);
+        auditionStaffNote(session_.project().staffPerformance->notes[std::size_t(selected)]);
     }
     catch (const std::exception &error)
     {
@@ -580,11 +595,12 @@ void MainWindow::refreshStaffNoteInspector()
 {
     if (!noteInspectorStack_ || !staffNoteEditor_)
         return;
-    const bool original = project_.staffImagePlayback && project_.staffPerformance.has_value();
+    const bool original = session_.project().staffImagePlayback && session_.project().staffPerformance.has_value();
     noteInspectorStack_->setCurrentIndex(original ? 1 : 0);
     const bool selection =
-        original && selectedStaffNote_ >= 0 && selectedStaffNote_ < int(project_.staffPerformance->notes.size()) &&
-        project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex == staffPageIndex_;
+        original && selectedStaffNote_ >= 0 &&
+        selectedStaffNote_ < int(session_.project().staffPerformance->notes.size()) &&
+        session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex == staffPageIndex_;
     if (!selection)
     {
         staffNoteEditor_->clearNote();
@@ -594,30 +610,32 @@ void MainWindow::refreshStaffNoteInspector()
     {
         if (staffInspectorNote_ != selectedStaffNote_ || !staffNoteEditor_->hasDraft())
         {
-            staffNoteEditor_->setNote(project_, project_.staffPerformance->notes[std::size_t(selectedStaffNote_)]);
+            staffNoteEditor_->setNote(session_.project(),
+                                      session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)]);
             staffInspectorNote_ = selectedStaffNote_;
         }
         if (auto *title = staffNoteEditor_->findChild<QLabel *>("staffNoteTitle"))
-            title->setText(trText("ui.original_playback.selected")
-                               .arg(selectedStaffNote_ + 1)
-                               .arg(project_.staffPerformance->notes.size())
-                               .arg(project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].midiPitch)
-                               .arg(project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].staff)
-                               .arg(QString::fromStdString(
-                                   project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].voice)));
+            title->setText(
+                trText("ui.original_playback.selected")
+                    .arg(selectedStaffNote_ + 1)
+                    .arg(session_.project().staffPerformance->notes.size())
+                    .arg(session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].midiPitch)
+                    .arg(session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].staff)
+                    .arg(QString::fromStdString(
+                        session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].voice)));
     }
     const bool editable = selection && canEditOriginalStaff(true);
     staffNoteEditor_->setEditingEnabled(editable);
     if (auto *remove = staffNoteEditor_->findChild<QPushButton *>("staffNoteDelete"))
         remove->setEnabled(editable && !staffNoteEditor_->hasDraft() &&
-                           project_.staffPerformance->notes.size() > 1);
+                           session_.project().staffPerformance->notes.size() > 1);
     if (!numberedEditorActive())
         inspectorScroll_->setVisible(correctionMode_ || (original && selection));
 }
 
 void MainWindow::previewStaffInspectorNote(const StaffPerformanceNote &before, const StaffPerformanceNote &note)
 {
-    auto preview = project_;
+    auto preview = session_.project();
     preview.staffPerformance->notes[std::size_t(selectedStaffNote_)] = note;
     recordStaffVisualEdit(preview, &before, note);
     view_->setStaffPerformance(&*preview.staffPerformance);
@@ -628,16 +646,16 @@ void MainWindow::previewStaffInspectorNote(const StaffPerformanceNote &before, c
 bool MainWindow::applyStaffInspectorNote()
 {
     if (!staffNoteEditor_ || !canEditOriginalStaff(true) || selectedStaffNote_ < 0 ||
-        selectedStaffNote_ >= int(project_.staffPerformance->notes.size()) ||
-        project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex != staffPageIndex_)
+        selectedStaffNote_ >= int(session_.project().staffPerformance->notes.size()) ||
+        session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex != staffPageIndex_)
         return false;
     if (!staffNoteEditor_->hasDraft())
         return true;
     try
     {
-        const auto before = project_.staffPerformance->notes[std::size_t(selectedStaffNote_)];
+        const auto before = session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)];
         const auto note = staffNoteEditor_->note();
-        auto corrected = updatedStaffNote(project_, selectedStaffNote_, note);
+        auto corrected = updatedStaffNote(session_.project(), selectedStaffNote_, note);
         const int selected = findEditedStaffNote(corrected, note);
         if (selected < 0)
             throw std::runtime_error(trText("ui.staff_correction.invalid_note").toStdString());
@@ -670,11 +688,11 @@ void MainWindow::applyStaffNoteEdit(Project corrected, int selectedIndex, const 
     playIntent_ = false;
     player_.stop();
     originalAudio_.pause();
-    project_ = std::move(corrected);
+    session_.project() = std::move(corrected);
     selectedStaffNote_ = selectedIndex;
     loadingNote_ = true;
     rebuild(false);
-    selected_ = std::clamp(selected_, 0, int(project_.score.notes.size()) - 1);
+    selected_ = std::clamp(selected_, 0, int(session_.project().score.notes.size()) - 1);
     selectNote(selected_, false);
     loadingNote_ = false;
     refreshStaffAnchorView();
@@ -691,18 +709,19 @@ void MainWindow::refreshStaffAnchorView()
     const auto transform = view_->transform();
     const int horizontal = view_->horizontalScrollBar()->value();
     const int vertical = view_->verticalScrollBar()->value();
-    const QImage &image = project_.staffPages.empty()
-                              ? project_.image
-                              : project_.staffPages[std::size_t(staffPageIndex_)].sourceImage;
-    view_->setScore(image, project_.score, staffPageIndex_, true);
-    view_->setStaffPerformance(project_.staffPerformance ? &*project_.staffPerformance : nullptr);
+    const QImage &image = session_.project().staffPages.empty()
+                              ? session_.project().image
+                              : session_.project().staffPages[std::size_t(staffPageIndex_)].sourceImage;
+    view_->setScore(image, session_.project().score, staffPageIndex_, true);
+    view_->setStaffPerformance(session_.project().staffPerformance ? &*session_.project().staffPerformance
+                                                                   : nullptr);
     refreshStaffAnchorEditing();
     view_->setTransform(transform);
     view_->horizontalScrollBar()->setValue(horizontal);
     view_->verticalScrollBar()->setValue(vertical);
-    if (correctionMode_ && project_.staffPerformance && selectedStaffNote_ >= 0 &&
-        std::size_t(selectedStaffNote_) < project_.staffPerformance->notes.size() &&
-        project_.staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex == staffPageIndex_)
+    if (correctionMode_ && session_.project().staffPerformance && selectedStaffNote_ >= 0 &&
+        std::size_t(selectedStaffNote_) < session_.project().staffPerformance->notes.size() &&
+        session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex == staffPageIndex_)
         selectStaffNote(selectedStaffNote_);
 }
 void MainWindow::beginStaffAnchorEdit(int index)
@@ -716,24 +735,24 @@ void MainWindow::beginStaffAnchorEdit(int index)
 }
 void MainWindow::moveStaffAnchor(int index, const SourceRect &anchor)
 {
-    if (!canEditOriginalStaff() || index < 0 || index >= int(project_.staffPerformance->notes.size()) ||
-        project_.staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_)
+    if (!canEditOriginalStaff() || index < 0 || index >= int(session_.project().staffPerformance->notes.size()) ||
+        session_.project().staffPerformance->notes[std::size_t(index)].pageIndex != staffPageIndex_)
         return;
     try
     {
-        auto corrected = correctedStaffAnchor(project_, index, anchor);
+        auto corrected = correctedStaffAnchor(session_.project(), index, anchor);
         const auto before = materialState();
         QJsonArray visual;
         for (const auto &entry : corrected.processing.value("staffVisualEdits").toArray())
         {
             auto edit = entry.toObject();
-            if (matchesStaffEdit(edit, project_.staffPerformance->notes[std::size_t(index)]))
+            if (matchesStaffEdit(edit, session_.project().staffPerformance->notes[std::size_t(index)]))
                 edit.insert("source", staffBoxJson(corrected.staffPerformance->notes[std::size_t(index)].source));
             visual.append(edit);
         }
         if (corrected.processing.contains("staffVisualEdits"))
             corrected.processing.insert("staffVisualEdits", visual);
-        project_ = std::move(corrected);
+        session_.project() = std::move(corrected);
         selectedStaffNote_ = index;
         refreshStaffAnchorView();
         commitMaterialEdit(before, "ui.original_playback.move_anchor", true);
@@ -747,14 +766,13 @@ void MainWindow::moveStaffAnchor(int index, const SourceRect &anchor)
 }
 void MainWindow::openStaffCorrection()
 {
-    if (!project_.staffPerformance || !project_.processing.value("local").toBool() || busy_ || audioLoading_ ||
-        notePreviewLoading_ || classroom_ || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+    if (!session_.project().staffPerformance || !session_.project().processing.value("local").toBool() || busy_ ||
+        audioLoading_ || notePreviewLoading_ || classroom_ || recognition_.staffPending() || !resolveNoteDraft())
         return;
     player_.pause();
     try
     {
-        StaffCorrectionDialog dialog(project_, this);
+        StaffCorrectionDialog dialog(session_.project(), this);
         if (dialog.exec() == QDialog::Accepted && dialog.correctedProject())
             applyStaffCorrection(*dialog.correctedProject());
     }
@@ -769,30 +787,31 @@ void MainWindow::applyStaffCorrection(Project corrected)
         throw std::runtime_error(trText("ui.staff.original_parts").toStdString());
     projectToJson(corrected);
     const auto before = materialState();
-    project_ = std::move(corrected);
+    session_.project() = std::move(corrected);
     player_.stop();
     selectedStaffNote_ = -1;
     rebuild(false);
-    selected_ = project_.score.notes.empty() ? -1 : 0;
+    selected_ = session_.project().score.notes.empty() ? -1 : 0;
     selectNote(selected_, false);
     commitMaterialEdit(before, "ui.staff_correction.open");
     setStatus("ui.fidelity.corrected");
 }
 void MainWindow::confirmStaffTempo()
 {
-    if (!project_.staffPerformance || busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+    if (!session_.project().staffPerformance || busy_ || audioLoading_ || notePreviewLoading_ ||
+        !resolveNoteDraft())
         return;
     bool confirmed = false;
     const auto bpm =
         QInputDialog::getDouble(this, trText("ui.fidelity.confirm_tempo"), trText("ui.fidelity.tempo_review"),
-                                project_.score.bpm, MinimumScoreBpm, MaximumScoreBpm, 1, &confirmed);
+                                session_.project().score.bpm, MinimumScoreBpm, MaximumScoreBpm, 1, &confirmed);
     if (!confirmed)
         return;
-    project_.score.bpm = bpm;
-    project_.processing.insert("tempoNeedsConfirmation", false);
-    project_.processing.insert("tempoSource", "user-confirmed");
-    project_.processing.insert("confirmedQuarterBpm", bpm);
-    markModified();
+    session_.project().score.bpm = bpm;
+    session_.project().processing.insert("tempoNeedsConfirmation", false);
+    session_.project().processing.insert("tempoSource", "user-confirmed");
+    session_.project().processing.insert("confirmedQuarterBpm", bpm);
+    session_.markModified();
     rebuild(true);
     updatePlayback();
 }
@@ -801,9 +820,9 @@ void MainWindow::updateNumberedMetadata()
     const auto resetFields = [this]
     {
         const QSignalBlocker keyBlock(key_), topBlock(meterTop_), bottomBlock(meterBottom_);
-        key_->setCurrentIndex(key_->findData(project_.score.tonic));
-        meterTop_->setValue(project_.score.beatsPerBar);
-        meterBottom_->setCurrentIndex(meterBottom_->findData(project_.score.beatUnit));
+        key_->setCurrentIndex(key_->findData(session_.project().score.tonic));
+        meterTop_->setValue(session_.project().score.beatsPerBar);
+        meterBottom_->setCurrentIndex(meterBottom_->findData(session_.project().score.beatUnit));
     };
     if (!resolveNoteDraft())
     {
@@ -812,12 +831,12 @@ void MainWindow::updateNumberedMetadata()
     }
     try
     {
-        auto corrected =
-            correctedNumberedMetadata(project_.score, *project_.staffPerformance, key_->currentData().toInt(),
-                                      meterTop_->value(), meterBottom_->currentData().toInt());
-        project_.score = std::move(corrected.score);
-        project_.staffPerformance = std::move(corrected.performance);
-        markModified();
+        auto corrected = correctedNumberedMetadata(session_.project().score, *session_.project().staffPerformance,
+                                                   key_->currentData().toInt(), meterTop_->value(),
+                                                   meterBottom_->currentData().toInt());
+        session_.project().score = std::move(corrected.score);
+        session_.project().staffPerformance = std::move(corrected.performance);
+        session_.markModified();
         rebuild(true);
     }
     catch (const std::exception &error)
@@ -831,14 +850,15 @@ void MainWindow::refreshNotationControls()
 {
     if (!notationStyle_)
         return;
-    subtitle_->setText(project_.staffPerformance
-                           ? trText("ui.staff.full_subtitle").arg(project_.staffPerformance->notes.size())
-                           : trText("ui.subtitle.score").arg(project_.score.notes.size()));
+    subtitle_->setText(
+        session_.project().staffPerformance
+            ? trText("ui.staff.full_subtitle").arg(session_.project().staffPerformance->notes.size())
+            : trText("ui.subtitle.score").arg(session_.project().score.notes.size()));
     const QSignalBlocker blocker(notationStyle_);
-    const bool fullScore = project_.staffPerformance.has_value();
+    const bool fullScore = session_.project().staffPerformance.has_value();
     refreshStaffAnchorEditing();
     if (auto *action = findChild<QAction *>("menuStaffCorrection"))
-        action->setEnabled(fullScore && project_.processing.value("local").toBool());
+        action->setEnabled(fullScore && session_.project().processing.value("local").toBool());
     if (auto *action = findChild<QAction *>("menuConfirmStaffTempo"))
         action->setEnabled(fullScore);
     if (playbackSource_)
@@ -848,8 +868,8 @@ void MainWindow::refreshNotationControls()
         playbackSource_->setItemData(synthesized, QByteArray(sourceKey), Qt::UserRole + 1);
         playbackSource_->setItemText(synthesized, trText(sourceKey));
     }
-    const bool numbered =
-        fullScore && !project_.staffImagePlayback && project_.notationStyle == NotationStyle::Numbered;
+    const bool numbered = fullScore && !session_.project().staffImagePlayback &&
+                          session_.project().notationStyle == NotationStyle::Numbered;
     key_->setEnabled(!fullScore || numbered);
     meterTop_->setEnabled(!fullScore || numbered);
     meterBottom_->setEnabled(!fullScore || numbered);
@@ -857,17 +877,17 @@ void MainWindow::refreshNotationControls()
         field->setEnabled(!fullScore);
     programA_->setEnabled(true);
     programB_->setEnabled(true);
-    programB_->setVisible(!project_.numberedComposition);
+    programB_->setVisible(!session_.project().numberedComposition);
     if (auto *label = findChild<QLabel *>("programBLabel"))
-        label->setVisible(!project_.numberedComposition);
+        label->setVisible(!session_.project().numberedComposition);
     for (QWidget *field : std::initializer_list<QWidget *>{accentBeats_})
         field->setToolTip(fullScore ? trText("ui.staff.preserved_performance") : QString{});
     for (QWidget *field : std::initializer_list<QWidget *>{programA_, programB_})
         field->setToolTip(fullScore ? trText("ui.staff.instrument_tip") : QString{});
     if (auto *label = findChild<QLabel *>("programALabel"))
-        bindText(label, project_.numberedComposition ? "ui.editor.shared_sound"
-                        : fullScore                  ? "ui.staff.primary_instrument"
-                                                     : "ui.transport.program_a");
+        bindText(label, session_.project().numberedComposition ? "ui.editor.shared_sound"
+                        : fullScore                            ? "ui.staff.primary_instrument"
+                                                               : "ui.transport.program_a");
     if (auto *label = findChild<QLabel *>("programBLabel"))
         bindText(label, fullScore ? "ui.staff.other_instrument" : "ui.transport.program_b");
     velocity_->setToolTip(trText(fullScore ? "ui.staff.preserved_performance" : "ui.option.velocity_tip"));
@@ -879,8 +899,8 @@ void MainWindow::refreshNotationControls()
             for (int program = 0; program < 128; ++program)
                 if (combo->findData(program) < 0)
                     addTranslatedItem(combo, "ui.instrument.gm", program, {QString::number(program + 1)});
-            const int program = combo == programA_ ? project_.staffPerformance->primaryProgram
-                                                   : project_.staffPerformance->otherProgram;
+            const int program = combo == programA_ ? session_.project().staffPerformance->primaryProgram
+                                                   : session_.project().staffPerformance->otherProgram;
             if (combo->findData(program) < 0)
                 addTranslatedItem(combo, "ui.instrument.gm", program, {QString::number(program + 1)});
             combo->setCurrentIndex(combo->findData(program));
@@ -891,7 +911,7 @@ void MainWindow::refreshNotationControls()
         for (auto *combo : {programA_, programB_})
         {
             const QSignalBlocker programBlock(combo);
-            const int selectedProgram = programForVerse(project_.score, combo == programA_ ? 0 : 1);
+            const int selectedProgram = programForVerse(session_.project().score, combo == programA_ ? 0 : 1);
             for (int index = combo->count() - 1; index >= 0; --index)
             {
                 const int program = combo->itemData(index).toInt();
@@ -901,47 +921,48 @@ void MainWindow::refreshNotationControls()
         }
     }
     if (auto *repeats = findChild<QAction *>("menuRepeats"))
-        repeats->setEnabled(!fullScore && !project_.numberedComposition);
+        repeats->setEnabled(!fullScore && !session_.project().numberedComposition);
     if (auto *repeat = findChild<QPushButton *>("inspectorRepeats"))
-        repeat->setEnabled(!fullScore && !project_.numberedComposition);
-    notationStyle_->setEnabled(project_.generatedNotation);
+        repeat->setEnabled(!fullScore && !session_.project().numberedComposition);
+    notationStyle_->setEnabled(session_.project().generatedNotation);
     const bool imageViews = canReflowNumberedImage();
     notationStyle_->setVisible(!imageViews);
     const QSignalBlocker imageViewBlock(numberedImageView_);
     numberedImageView_->setVisible(imageViews);
     numberedImageView_->setCurrentIndex(numberedImageReflow_ ? 1 : 0);
-    notationStyle_->setCurrentIndex(project_.generatedNotation
-                                        ? notationStyle_->findData(int(project_.notationStyle))
+    notationStyle_->setCurrentIndex(session_.project().generatedNotation
+                                        ? notationStyle_->findData(int(session_.project().notationStyle))
                                         : notationStyle_->findData(-1));
     if (auto *model = qobject_cast<QStandardItemModel *>(notationStyle_->model()))
     {
-        model->item(0)->setEnabled(!project_.generatedNotation);
-        model->item(1)->setEnabled(!project_.staffPerformance);
+        model->item(0)->setEnabled(!session_.project().generatedNotation);
+        model->item(1)->setEnabled(!session_.project().staffPerformance);
     }
     if (auto *action = findChild<QAction *>("menuNumberedView"))
-        action->setEnabled(project_.generatedNotation && !project_.staffPerformance);
+        action->setEnabled(session_.project().generatedNotation && !session_.project().staffPerformance);
     if (auto *action = findChild<QAction *>("menuStaffView"))
-        action->setEnabled(project_.generatedNotation && !project_.numberedComposition);
-    notationStyle_->setToolTip(trText(project_.generatedNotation ? "ui.staff.view_tip" : "ui.staff.original_tip"));
+        action->setEnabled(session_.project().generatedNotation && !session_.project().numberedComposition);
+    notationStyle_->setToolTip(
+        trText(session_.project().generatedNotation ? "ui.staff.view_tip" : "ui.staff.original_tip"));
 }
 
 void MainWindow::setNotationStyle(NotationStyle style)
 {
-    if (project_.numberedComposition)
+    if (session_.project().numberedComposition)
     {
         setStatus("ui.editor.composition_numbered");
         refreshNotationControls();
         return;
     }
-    if (project_.staffImagePlayback || !project_.generatedNotation || busy_ || audioLoading_ ||
+    if (session_.project().staffImagePlayback || !session_.project().generatedNotation || busy_ || audioLoading_ ||
         notePreviewLoading_ || !resolveNoteDraft())
     {
         refreshNotationControls();
         return;
     }
-    if (project_.notationStyle == style)
+    if (session_.project().notationStyle == style)
         return;
-    if (project_.staffPerformance && style == NotationStyle::Numbered)
+    if (session_.project().staffPerformance && style == NotationStyle::Numbered)
     {
         setStatus("ui.staff.original_parts");
         refreshNotationControls();
@@ -949,15 +970,16 @@ void MainWindow::setNotationStyle(NotationStyle style)
     }
     try
     {
-        auto score = project_.score;
+        auto score = session_.project().score;
         QImage image =
             style == NotationStyle::Staff
-                ? renderStaffScore(score, {project_.staffBassClef, project_.staffKeyFifths, project_.staffMinor})
+                ? renderStaffScore(score, {session_.project().staffBassClef, session_.project().staffKeyFifths,
+                                           session_.project().staffMinor})
                 : renderNumberedScore(score);
-        project_.score = std::move(score);
-        project_.image = std::move(image);
-        project_.notationStyle = style;
-        markModified();
+        session_.project().score = std::move(score);
+        session_.project().image = std::move(image);
+        session_.project().notationStyle = style;
+        session_.markModified();
         rebuild(true);
         view_->fitWidth();
         refreshNotationControls();
@@ -971,7 +993,7 @@ void MainWindow::setNotationStyle(NotationStyle style)
 
 void MainWindow::importMusicXml(const QString &path, int trackIndex)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {
@@ -1050,7 +1072,7 @@ void MainWindow::importMusicXml(const QString &path, int trackIndex)
         if (!confirmDiscard())
             return;
         setProject(std::move(candidate), true);
-        setStatus("ui.staff.imported", {QString::number(project_.staffPerformance->notes.size())});
+        setStatus("ui.staff.imported", {QString::number(session_.project().staffPerformance->notes.size())});
     }
     catch (const std::exception &error)
     {
@@ -1060,8 +1082,8 @@ void MainWindow::importMusicXml(const QString &path, int trackIndex)
 
 void MainWindow::importStaffImage(const QString &path)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || cloudTask_.isRunning() ||
-        cloudTask_.state() == CloudRecognitionTask::State::Ready || !resolveNoteDraft())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning() ||
+        recognition_.cloudPending() || !resolveNoteDraft())
         return;
     QImageReader reader(path);
     reader.setAutoTransform(true);

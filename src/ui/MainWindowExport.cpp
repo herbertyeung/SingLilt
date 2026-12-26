@@ -40,7 +40,7 @@ void MainWindow::exportScoreFile(ScoreExportFormat format)
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    if (!canOutputScore(project_))
+    if (!canOutputScore(session_.project()))
     {
         setStatus("ui.score_output.unavailable");
         return;
@@ -53,15 +53,15 @@ void MainWindow::exportScoreFile(ScoreExportFormat format)
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setNameFilter(pdf ? QStringLiteral("PDF (*.pdf)") : QStringLiteral("PNG (*.png)"));
     dialog.setDefaultSuffix(suffix);
-    const QString baseName =
-        projectPath_.isEmpty() ? trText("ui.score_output.filename") : QFileInfo(projectPath_).completeBaseName();
+    const QString baseName = session_.path().isEmpty() ? trText("ui.score_output.filename")
+                                                       : QFileInfo(session_.path()).completeBaseName();
     dialog.selectFile(baseName + '.' + suffix);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
         return;
     const QString path = dialog.selectedFiles().first();
     try
     {
-        const auto output = renderScoreOutput(project_);
+        const auto output = renderScoreOutput(session_.project());
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly))
             throw std::runtime_error(file.errorString().toStdString());
@@ -69,7 +69,7 @@ void MainWindow::exportScoreFile(ScoreExportFormat format)
         if (pdf)
         {
             QPdfWriter writer(&file);
-            writer.setTitle(QString::fromStdString(project_.score.title));
+            writer.setTitle(QString::fromStdString(session_.project().score.title));
             writer.setResolution(300);
             written = writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait,
                                                        QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter)) &&
@@ -91,7 +91,7 @@ void MainWindow::printScore()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    if (!canOutputScore(project_))
+    if (!canOutputScore(session_.project()))
     {
         setStatus("ui.score_output.unavailable");
         return;
@@ -104,13 +104,13 @@ void MainWindow::printScore()
     try
     {
         QPrinter printer(QPrinter::HighResolution);
-        printer.setDocName(QString::fromStdString(project_.score.title));
+        printer.setDocName(QString::fromStdString(session_.project().score.title));
         QPrintDialog dialog(&printer, this);
         dialog.setOption(QAbstractPrintDialog::PrintPageRange, false);
         dialog.setWindowTitle(trText("ui.score_output.print"));
         if (dialog.exec() != QDialog::Accepted)
             return;
-        if (!printScoreOutput(printer, renderScoreOutput(project_)))
+        if (!printScoreOutput(printer, renderScoreOutput(session_.project())))
         {
             printer.abort();
             throw std::runtime_error("ui.score_output.print_failed");
@@ -125,23 +125,25 @@ void MainWindow::printScore()
 
 void MainWindow::exportWaveFile()
 {
-    if (project_.staffPerformance && project_.processing.value("tempoNeedsConfirmation").toBool())
+    if (session_.project().staffPerformance &&
+        session_.project().processing.value("tempoNeedsConfirmation").toBool())
     {
         setStatus("ui.fidelity.tempo_required");
         return;
     }
     auto *action = findChild<QAction *>("menuExportWave");
     if (busy_ || audioLoading_ || notePreviewLoading_ ||
-        (project_.numberedComposition ? compositionDuration(*project_.numberedComposition) == 0
-                                      : project_.score.notes.empty()) ||
+        (session_.project().numberedComposition ? compositionDuration(*session_.project().numberedComposition) == 0
+                                                : session_.project().score.notes.empty()) ||
         !action || !action->isEnabled() || action->property("waveExportRunning").toBool() || !resolveNoteDraft())
         return;
     try
     {
-        const auto score = project_.numberedComposition
-                               ? compositionPlaybackScore(project_.score, *project_.numberedComposition)
-                               : project_.score;
-        const auto timeline = timeline_;
+        const auto score =
+            session_.project().numberedComposition
+                ? compositionPlaybackScore(session_.project().score, *session_.project().numberedComposition)
+                : session_.project().score;
+        const auto timeline = session_.timeline();
         if (!timeline.valid() || timeline.events.empty())
             throw std::runtime_error(trText("messages.audio.wave_no_timeline").toStdString());
         AccompanimentPlan plan;
@@ -152,37 +154,38 @@ void MainWindow::exportWaveFile()
         options.metronome = metronome_->isChecked();
         options.transpose = player_.transpose();
         options.speed = player_.speed();
-        options.mix = project_.practiceMix;
+        options.mix = session_.project().practiceMix;
         options.gmSoundFontPath = player_.gmSoundFontPath();
-        if (project_.numberedComposition)
+        if (session_.project().numberedComposition)
         {
-            plan = compositionPlaybackPlan(project_.score, *project_.numberedComposition);
+            plan = compositionPlaybackPlan(session_.project().score, *session_.project().numberedComposition);
             options.settings.originalStaff = true;
             options.settings.chordProgram = options.settings.bassProgram = programForVerse(score, 0);
         }
-        else if (project_.staffPerformance)
+        else if (session_.project().staffPerformance)
         {
-            plan = buildStaffPerformancePlan(score, timeline, *project_.staffPerformance);
+            plan = buildStaffPerformancePlan(score, timeline, *session_.project().staffPerformance);
             options.settings.originalStaff = true;
-            options.settings.chordProgram = project_.staffPerformance->primaryProgram;
-            options.settings.bassProgram = project_.staffPerformance->otherProgram;
+            options.settings.chordProgram = session_.project().staffPerformance->primaryProgram;
+            options.settings.bassProgram = session_.project().staffPerformance->otherProgram;
         }
         else if (options.mix.accompanimentEnabled)
         {
-            if (!project_.accompaniment)
+            if (!session_.project().accompaniment)
                 throw std::runtime_error(trText("messages.audio.invalid_accompaniment").toStdString());
-            plan = buildAccompanimentPlan(score, timeline, *project_.accompaniment);
-            options.settings = project_.accompaniment->settings;
+            plan = buildAccompanimentPlan(score, timeline, *session_.project().accompaniment);
+            options.settings = session_.project().accompaniment->settings;
         }
         if (!plan.valid())
             throw std::runtime_error(trText("messages.audio.invalid_accompaniment").toStdString());
         const bool staleArrangement =
-            project_.accompaniment && project_.accompaniment->melodyFingerprint != accompanimentFingerprint(score);
-        const char *arrangementKey = project_.numberedComposition ? "ui.editor.voices"
-                                     : project_.staffPerformance  ? "ui.staff.original_parts"
-                                     : staleArrangement           ? "ui.accompaniment.stale_confirmed"
-                                     : project_.accompaniment     ? "ui.export.confirmed"
-                                                                  : "ui.export.none";
+            session_.project().accompaniment &&
+            session_.project().accompaniment->melodyFingerprint != accompanimentFingerprint(score);
+        const char *arrangementKey = session_.project().numberedComposition ? "ui.editor.voices"
+                                     : session_.project().staffPerformance  ? "ui.staff.original_parts"
+                                     : staleArrangement                     ? "ui.accompaniment.stale_confirmed"
+                                     : session_.project().accompaniment     ? "ui.export.confirmed"
+                                                                            : "ui.export.none";
 
         // The range belongs to the performed clock, including repeats and practice speed.
         const double fullSeconds = std::llround(timeline.durationSeconds() / options.speed * 48000.0) / 48000.0;
@@ -190,21 +193,21 @@ void MainWindow::exportWaveFile()
         dialog.setObjectName("waveExportOptions");
         dialog.setWindowTitle(trText("ui.export.title"));
         auto *layout = new QVBoxLayout(&dialog);
-        auto *summary =
-            new QLabel(trText(project_.staffPerformance ? "ui.staff.export_settings" : "ui.export.settings")
-                           .arg(QString::number(options.speed, 'f', 2), QString::number(options.transpose),
-                                QString::number(project_.staffPerformance ? options.settings.chordProgram + 1
-                                                                          : programForVerse(score, 0) + 1),
-                                QString::number(project_.staffPerformance ? options.settings.bassProgram + 1
-                                                                          : programForVerse(score, 1) + 1),
-                                trText(options.metronome ? "ui.export.on" : "ui.export.off")),
-                       &dialog);
+        auto *summary = new QLabel(
+            trText(session_.project().staffPerformance ? "ui.staff.export_settings" : "ui.export.settings")
+                .arg(QString::number(options.speed, 'f', 2), QString::number(options.transpose),
+                     QString::number(session_.project().staffPerformance ? options.settings.chordProgram + 1
+                                                                         : programForVerse(score, 0) + 1),
+                     QString::number(session_.project().staffPerformance ? options.settings.bassProgram + 1
+                                                                         : programForVerse(score, 1) + 1),
+                     trText(options.metronome ? "ui.export.on" : "ui.export.off")),
+            &dialog);
         summary->setObjectName("waveExportSettings");
         summary->setTextFormat(Qt::PlainText);
         summary->setWordWrap(true);
         layout->addWidget(summary);
         auto *mix = new QLabel(
-            trText(project_.staffPerformance ? "ui.staff.export_mix" : "ui.export.mix")
+            trText(session_.project().staffPerformance ? "ui.staff.export_mix" : "ui.export.mix")
                 .arg(trText(options.mix.melodyEnabled ? "ui.export.on" : "ui.export.off"),
                      QString::number(options.mix.melodyVolume * 100, 'f', 0),
                      trText(options.mix.accompanimentEnabled ? "ui.export.on" : "ui.export.off"),

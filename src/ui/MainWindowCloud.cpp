@@ -19,8 +19,9 @@ namespace singlilt
 {
 bool MainWindow::cloudWorkspaceAvailable() const
 {
-    return !busy_ && !audioLoading_ && !notePreviewLoading_ && !audioTask_.isRunning() &&
-           !localStaffTask_.isRunning() && localStaffTask_.state() != LocalStaffRecognitionTask::State::Ready;
+    return !busy_ && !audioLoading_ && !notePreviewLoading_ && !recognition_.audio().isRunning() &&
+           !recognition_.staff().isRunning() &&
+           recognition_.staff().state() != LocalStaffRecognitionTask::State::Ready;
 }
 
 void MainWindow::confirmCloudRecognition(QImage image, QString path, QString label, RecognitionNotation notation,
@@ -28,8 +29,8 @@ void MainWindow::confirmCloudRecognition(QImage image, QString path, QString lab
 {
     const auto canStart = [this]
     {
-        return cloudWorkspaceAvailable() && !cloudTask_.isRunning() &&
-               cloudTask_.state() != CloudRecognitionTask::State::Ready;
+        return cloudWorkspaceAvailable() && !recognition_.cloud().isRunning() &&
+               recognition_.cloud().state() != CloudRecognitionTask::State::Ready;
     };
     if (!canStart())
     {
@@ -74,7 +75,7 @@ void MainWindow::confirmCloudRecognition(QImage image, QString path, QString lab
     confirmation.setInformativeText(trText("ui.cloud.destination").arg(service));
     confirmation.button(QMessageBox::Yes)->setText(trText("ui.cloud.send"));
     if (confirmation.exec() == QMessageBox::Yes && canStart())
-        cloudTask_.start(std::move(image), std::move(path), std::move(label), config, notation);
+        recognition_.cloud().start(std::move(image), std::move(path), std::move(label), config, notation);
 }
 
 void MainWindow::createCloudTaskBanner(QVBoxLayout *layout)
@@ -95,7 +96,7 @@ void MainWindow::createCloudTaskBanner(QVBoxLayout *layout)
     cloudTaskDiscard_ = button("ui.cloud.discard", row);
     cloudTaskDiscard_->setObjectName("cloudTaskDiscard");
     QObject::connect(cloudTaskPreview_, &QPushButton::clicked, this, [this] { previewCloudResult(); });
-    QObject::connect(cloudTaskCancel_, &QPushButton::clicked, this, [this] { cloudTask_.cancel(); });
+    QObject::connect(cloudTaskCancel_, &QPushButton::clicked, this, [this] { recognition_.cloud().cancel(); });
     QObject::connect(cloudTaskDiscard_, &QPushButton::clicked, this, [this] { discardCloudResult(); });
     layout->addWidget(cloudTaskBanner_);
     cloudTaskBanner_->hide();
@@ -108,20 +109,20 @@ void MainWindow::refreshCloudTaskUi()
     if (!cloudTaskBanner_)
         return;
     using State = CloudRecognitionTask::State;
-    const auto state = cloudTask_.state();
+    const auto state = recognition_.cloud().state();
     const bool ready = state == State::Ready;
     const bool canApply = cloudWorkspaceAvailable();
     if (cloud_)
-        cloud_->setEnabled(canApply && !cloudTask_.isRunning() && !ready);
+        cloud_->setEnabled(canApply && !recognition_.cloud().isRunning() && !ready);
     if (cloudPreview_)
         cloudPreview_->setApplyEnabled(canApply && ready);
     cloudTaskBanner_->setVisible(state != State::Idle);
     cloudTaskPreview_->setVisible(ready);
     cloudTaskPreview_->setEnabled(canApply);
-    cloudTaskCancel_->setVisible(cloudTask_.isRunning());
+    cloudTaskCancel_->setVisible(recognition_.cloud().isRunning());
     cloudTaskCancel_->setEnabled(state == State::Running);
     cloudTaskDiscard_->setVisible(ready || state == State::Failed || state == State::Cancelled);
-    const auto &source = cloudTask_.sourceLabel();
+    const auto &source = recognition_.cloud().sourceLabel();
     switch (state)
     {
     case State::Running:
@@ -132,11 +133,11 @@ void MainWindow::refreshCloudTaskUi()
         break;
     case State::Ready:
         cloudTaskStatus_->setText(
-            trText("ui.cloud.ready").arg(source).arg(cloudTask_.result()->score.notes.size()));
+            trText("ui.cloud.ready").arg(source).arg(recognition_.cloud().result()->score.notes.size()));
         break;
     case State::Failed:
         cloudTaskStatus_->setText(
-            trText("ui.cloud.failed").arg(source, localizeMessage(cloudTask_.errorString())));
+            trText("ui.cloud.failed").arg(source, localizeMessage(recognition_.cloud().errorString())));
         break;
     case State::Cancelled:
         cloudTaskStatus_->setText(trText("ui.cloud.cancelled").arg(source));
@@ -149,7 +150,7 @@ void MainWindow::refreshCloudTaskUi()
 
 void MainWindow::previewCloudResult()
 {
-    const auto *result = cloudTask_.result();
+    const auto *result = recognition_.cloud().result();
     if (!result || !cloudWorkspaceAvailable())
         return;
     if (cloudPreview_)
@@ -159,18 +160,8 @@ void MainWindow::previewCloudResult()
         cloudPreview_->activateWindow();
         return;
     }
-    Project candidate{result->score, cloudTask_.image(), result->warnings};
-    candidate.staffPerformance = result->staffPerformance;
-    if (candidate.staffPerformance)
-        candidate.practiceMix.accompanimentEnabled = candidate.staffPerformance->staffCount > 1;
-    if (result->staffNotation)
-    {
-        candidate.notationStyle = NotationStyle::Staff;
-        candidate.staffBassClef = result->staffBass;
-        candidate.staffKeyFifths = result->staffKeyFifths;
-        candidate.staffMinor = result->staffMinor;
-    }
-    auto *preview = new RecognitionPreviewDialog(std::move(candidate), cloudTask_.sourceLabel(), this);
+    auto candidate = recognition_.cloudCandidate();
+    auto *preview = new RecognitionPreviewDialog(std::move(candidate), recognition_.cloud().sourceLabel(), this);
     cloudPreview_ = preview;
     preview->setAttribute(Qt::WA_DeleteOnClose);
     preview->applyRequested = [this, preview]
@@ -189,32 +180,23 @@ void MainWindow::previewCloudResult()
 
 void MainWindow::applyCloudResult()
 {
-    const auto *result = cloudTask_.result();
+    const auto *result = recognition_.cloud().result();
     if (!result || !cloudWorkspaceAvailable())
         return;
     // Snapshot before modal confirmations; queued UI events may run while they are open.
-    Project candidate{result->score, cloudTask_.image(), result->warnings};
-    candidate.staffPerformance = result->staffPerformance;
-    if (candidate.staffPerformance)
-        candidate.practiceMix.accompanimentEnabled = candidate.staffPerformance->staffCount > 1;
-    if (result->staffNotation)
-    {
-        candidate.notationStyle = NotationStyle::Staff;
-        candidate.staffBassClef = result->staffBass;
-        candidate.staffKeyFifths = result->staffKeyFifths;
-        candidate.staffMinor = result->staffMinor;
-    }
+    auto candidate = recognition_.cloudCandidate();
     const auto debugText = result->debugText;
-    QMessageBox confirmation(QMessageBox::Question, trText("ui.cloud.replace_title"),
-                             trText("ui.cloud.replace_message")
-                                 .arg(QString::fromStdString(project_.score.title), cloudTask_.sourceLabel()),
-                             QMessageBox::Yes | QMessageBox::No, cloudPreview_);
+    QMessageBox confirmation(
+        QMessageBox::Question, trText("ui.cloud.replace_title"),
+        trText("ui.cloud.replace_message")
+            .arg(QString::fromStdString(session_.project().score.title), recognition_.cloud().sourceLabel()),
+        QMessageBox::Yes | QMessageBox::No, cloudPreview_);
     confirmation.setObjectName("cloudReplaceConfirmation");
     confirmation.setTextFormat(Qt::PlainText);
     confirmation.setDefaultButton(QMessageBox::No);
     if (confirmation.exec() != QMessageBox::Yes || !confirmDiscard())
         return;
-    if (!cloudTask_.result() || !cloudWorkspaceAvailable())
+    if (!recognition_.cloud().result() || !cloudWorkspaceAvailable())
         return;
     try
     {
@@ -233,10 +215,10 @@ void MainWindow::applyCloudResult()
 
 void MainWindow::discardCloudResult()
 {
-    if (cloudTask_.isRunning())
+    if (recognition_.cloud().isRunning())
         return;
     if (cloudPreview_)
         cloudPreview_->close();
-    cloudTask_.discard();
+    recognition_.cloud().discard();
 }
 } // namespace singlilt

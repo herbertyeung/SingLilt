@@ -93,7 +93,7 @@ void runHistoryRecoveryCheck(MainWindow &window, LanguageManager &languages, con
                 classroom->done(QDialog::Rejected);
                 check("Direct done cancellation preserves pending records",
                       classroom->isVisible() && classroom->pendingHistory_.size() == 2);
-                window.classroom_ = classroom.get();
+                window.attachClassroom(*classroom);
                 cancelClose();
                 check("Parent application close cannot discard classroom records",
                       !window.close() && classroom->pendingHistory_.size() == 2 && window.isVisible());

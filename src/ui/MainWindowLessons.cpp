@@ -19,7 +19,7 @@ namespace singlilt
 {
 void MainWindow::openPracticeExample(bool imageOnly)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {
@@ -33,6 +33,11 @@ void MainWindow::openPracticeExample(bool imageOnly)
     {
         showError(QString::fromUtf8(error.what()));
     }
+}
+
+void MainWindow::attachClassroom(ClassroomDialog &dialog)
+{
+    classroom_ = &dialog;
 }
 
 void MainWindow::openClassroom()
@@ -60,7 +65,8 @@ void MainWindow::openClassroom()
             settings_.lessonDirectory.isEmpty() ? defaultLessonDirectory() : settings_.lessonDirectory;
         const QString history =
             QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/practice-history.json";
-        classroom_ = new ClassroomDialog(languageManager_, player_.audioBackend(), folder, history, this);
+        auto *dialog = new ClassroomDialog(languageManager_, player_.audioBackend(), folder, history, this);
+        attachClassroom(*dialog);
         classroom_->openLessonScore = [this](Score score)
         {
             if (!confirmDiscard())

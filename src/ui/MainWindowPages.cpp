@@ -24,8 +24,8 @@ namespace singlilt
 {
 void MainWindow::importStaffImages(const QStringList &paths)
 {
-    if (paths.isEmpty() || busy_ || audioLoading_ || notePreviewLoading_ || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+    if (paths.isEmpty() || busy_ || audioLoading_ || notePreviewLoading_ || recognition_.staffPending() ||
+        !resolveNoteDraft())
         return;
     try
     {
@@ -75,16 +75,12 @@ bool MainWindow::startLocalStaffRecognitionPages(std::vector<StaffPageInput> pag
                                                  LocalStaffRecognitionOptions options)
 {
     if (pages.empty() || pages.size() > 32 || busy_ || audioLoading_ || notePreviewLoading_ ||
-        audioTask_.isRunning() || cloudTask_.isRunning() ||
-        cloudTask_.state() == CloudRecognitionTask::State::Ready || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+        !recognition_.canStartStaff() || !resolveNoteDraft())
         return false;
     if (localStaffPreview_)
         localStaffPreview_->close();
-    if (localStaffTask_.state() != LocalStaffRecognitionTask::State::Idle)
-        localStaffTask_.discard();
     options.inferenceBackend = settings_.inferenceBackend;
-    if (!localStaffTask_.startPages(std::move(pages), std::move(label), std::move(options)))
+    if (!recognition_.startStaffPages(std::move(pages), std::move(label), std::move(options)))
         return false;
     previewLocalStaffResult();
     setStatus("ui.pages.started");
@@ -96,26 +92,28 @@ void MainWindow::refreshStaffPageControls()
         return;
     const QSignalBlocker blocker(staffPageSelector_);
     staffPageSelector_->clear();
-    for (std::size_t index = 0; index < project_.staffPages.size(); ++index)
-        staffPageSelector_->addItem(trText("ui.pages.page_number").arg(index + 1).arg(project_.staffPages.size()),
-                                    int(index));
-    staffPageIndex_ =
-        project_.staffPages.empty() ? 0 : std::clamp(staffPageIndex_, 0, int(project_.staffPages.size()) - 1);
+    for (std::size_t index = 0; index < session_.project().staffPages.size(); ++index)
+        staffPageSelector_->addItem(
+            trText("ui.pages.page_number").arg(index + 1).arg(session_.project().staffPages.size()), int(index));
+    staffPageIndex_ = session_.project().staffPages.empty()
+                          ? 0
+                          : std::clamp(staffPageIndex_, 0, int(session_.project().staffPages.size()) - 1);
     refreshStaffSourceView();
     staffPageSelector_->setCurrentIndex(staffPageIndex_);
-    const bool multiple = project_.staffPages.size() > 1;
+    const bool multiple = session_.project().staffPages.size() > 1;
     staffPageToolbar_->setVisible(multiple);
     for (QWidget *control :
          std::initializer_list<QWidget *>{staffPageSelector_, staffPreviousPage_, staffNextPage_, staffAutoPage_})
         control->setVisible(multiple);
     staffPreviousPage_->setEnabled(staffPageIndex_ > 0);
-    staffNextPage_->setEnabled(staffPageIndex_ + 1 < int(project_.staffPages.size()));
+    staffNextPage_->setEnabled(staffPageIndex_ + 1 < int(session_.project().staffPages.size()));
 }
 void MainWindow::setStaffPage(int pageIndex, bool fit)
 {
-    if (pageIndex < 0 || std::size_t(pageIndex) >= project_.staffPages.size() || !view_)
+    if (pageIndex < 0 || std::size_t(pageIndex) >= session_.project().staffPages.size() || !view_)
         return;
-    if (project_.staffImagePlayback && pageIndex != staffPageIndex_ && !loadingNote_ && !resolveNoteDraft())
+    if (session_.project().staffImagePlayback && pageIndex != staffPageIndex_ && !loadingNote_ &&
+        !resolveNoteDraft())
     {
         if (staffPageSelector_)
         {
@@ -125,10 +123,11 @@ void MainWindow::setStaffPage(int pageIndex, bool fit)
         return;
     }
     staffPageIndex_ = pageIndex;
-    const auto &page = project_.staffPages[std::size_t(pageIndex)];
-    view_->setScore(project_.staffImagePlayback ? page.sourceImage : page.renderedImage, project_.score, pageIndex,
-                    project_.staffImagePlayback);
-    view_->setStaffPerformance(project_.staffPerformance ? &*project_.staffPerformance : nullptr);
+    const auto &page = session_.project().staffPages[std::size_t(pageIndex)];
+    view_->setScore(session_.project().staffImagePlayback ? page.sourceImage : page.renderedImage,
+                    session_.project().score, pageIndex, session_.project().staffImagePlayback);
+    view_->setStaffPerformance(session_.project().staffPerformance ? &*session_.project().staffPerformance
+                                                                   : nullptr);
     refreshStaffAnchorEditing();
     if (staffPageSelector_)
     {
@@ -138,14 +137,14 @@ void MainWindow::setStaffPage(int pageIndex, bool fit)
     if (staffPreviousPage_)
         staffPreviousPage_->setEnabled(pageIndex > 0);
     if (staffNextPage_)
-        staffNextPage_->setEnabled(pageIndex + 1 < int(project_.staffPages.size()));
+        staffNextPage_->setEnabled(pageIndex + 1 < int(session_.project().staffPages.size()));
     refreshStaffSourceView();
     if (fit)
         displayedScoreView()->refitIfAutomatic();
 }
 ScoreView *MainWindow::displayedScoreView() const
 {
-    return !project_.staffImagePlayback && staffScoreTabs_ && staffScoreTabs_->currentIndex() == 1
+    return !session_.project().staffImagePlayback && staffScoreTabs_ && staffScoreTabs_->currentIndex() == 1
                ? staffSourceView_
                : view_;
 }
@@ -153,7 +152,7 @@ void MainWindow::refreshStaffSourceView()
 {
     if (!staffScoreTabs_ || !staffSourceView_)
         return;
-    if (project_.staffImagePlayback)
+    if (session_.project().staffImagePlayback)
     {
         staffScoreTabs_->setCurrentIndex(0);
         staffScoreTabs_->setTabText(0, trText("ui.original_playback.view"));
@@ -162,8 +161,9 @@ void MainWindow::refreshStaffSourceView()
         refreshStaffAnchorEditing();
         return;
     }
-    const QImage source =
-        project_.staffPages.empty() ? QImage{} : project_.staffPages[std::size_t(staffPageIndex_)].sourceImage;
+    const QImage source = session_.project().staffPages.empty()
+                              ? QImage{}
+                              : session_.project().staffPages[std::size_t(staffPageIndex_)].sourceImage;
     const bool available = !source.isNull();
     staffScoreTabs_->setTabText(0, trText("ui.fidelity.recognized"));
     staffScoreTabs_->setTabText(1, trText("ui.fidelity.original"));

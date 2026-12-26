@@ -5,6 +5,7 @@
 
 #include "ProjectCommands.h"
 #include "JsonReport.h"
+#include "application/RecognitionCoordinator.h"
 #include "audio/WaveRenderer.h"
 #include "domain/AccompanimentTimeline.h"
 #include "i18n/LanguageManager.h"
@@ -13,8 +14,8 @@
 #include "recognition/LocalRecognizer.h"
 #include "recognition/LocalStaffRecognizer.h"
 #include "recognition/StaffPageSplitter.h"
-#include "storage/ProjectStore.h"
 #include "settings/AppSettings.h"
+#include "storage/ProjectStore.h"
 #include "ui/NotationRenderer.h"
 #include "ui/PracticeScore.h"
 #include <QApplication>
@@ -359,23 +360,8 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
             options.lyricsText = QString::fromUtf8(file.readAll());
         }
         const auto result = transcribeAudio(args.value("transcribe-audio"), options);
-        Project project;
-        project.score = result.score;
-        project.image = renderNumberedScore(project.score);
-        project.warnings = result.warnings;
-        project.generatedNotation = true;
-        project.audioSource = AudioSourceInfo{result.sourcePath.toStdString(),
-                                              result.sourceDurationSeconds,
-                                              result.selectedStartSeconds,
-                                              result.selectedEndSeconds,
-                                              result.timings,
-                                              result.lyricTimings,
-                                              audioTimingFingerprint(project.score)};
-        project.processing = audioProcessingMetadata(result, options);
-        project.audioSource->vocalsPath = result.vocalsPath.toStdString();
-        project.audioSource->instrumentalPath = result.instrumentalPath.toStdString();
-        project.audioSource->separationModel = result.separationModel.toStdString();
-        project.audioSource->vocalsSeparated = result.vocalsSeparated;
+        auto project =
+            transcriptionProject(result, options, [](Score &score) { return renderNumberedScore(score); });
         if (args.isSet("generate-accompaniment"))
             configurePractice(project, args);
         if (args.isSet("out"))
@@ -585,10 +571,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
         }
         else
             result = LocalRecognizer::recognize(image, args.value("recognize"));
-        Project p{result.score, image, result.warnings};
-        p.staffPerformance = result.staffPerformance;
-        if (p.staffPerformance)
-            p.practiceMix.accompanimentEnabled = p.staffPerformance->staffCount > 1;
+        auto p = recognitionProject(result, image);
         if (args.isSet("out"))
             saveProject(args.value("out"), p);
         auto timeline = buildTimeline(result.score);

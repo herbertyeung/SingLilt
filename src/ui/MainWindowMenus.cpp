@@ -76,7 +76,7 @@ void MainWindow::createMenus()
     action(file, "ui.workspace.open", "menuOpenProject", MenuIcon::OpenProject,
            [this]
            {
-               if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+               if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
                    return;
                const auto path = chooseFile(false);
                if (!path.isEmpty())
@@ -221,14 +221,14 @@ void MainWindow::createMenus()
 OptionsContext MainWindow::optionsContext() const
 {
     OptionsContext context;
-    context.fullStaffPerformance = project_.staffPerformance.has_value();
-    if (project_.staffPerformance)
+    context.fullStaffPerformance = session_.project().staffPerformance.has_value();
+    if (session_.project().staffPerformance)
     {
-        context.primaryStaffProgram = project_.staffPerformance->primaryProgram;
-        context.otherStaffProgram = project_.staffPerformance->otherProgram;
+        context.primaryStaffProgram = session_.project().staffPerformance->primaryProgram;
+        context.otherStaffProgram = session_.project().staffPerformance->otherProgram;
     }
-    context.score = project_.score;
-    context.mix = project_.practiceMix;
+    context.score = session_.project().score;
+    context.mix = session_.project().practiceMix;
     context.transpose = transpose_->value();
     context.speed = player_.speed();
     context.playbackSource = playbackSource_->currentIndex();
@@ -258,22 +258,23 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
 {
     if (!c.classroom && c.score.pickupTicks > 0 && c.score.pickupTicks >= ticksPerBar(c.score))
         throw SettingsValidationError("optionsCurrentMeterTop", trText("ui.editor.invalid_structure"));
-    if (!c.classroom && project_.staffPerformance &&
-        (c.score.tonic != project_.score.tonic || c.score.beatsPerBar != project_.score.beatsPerBar ||
-         c.score.beatUnit != project_.score.beatUnit))
+    if (!c.classroom && session_.project().staffPerformance &&
+        (c.score.tonic != session_.project().score.tonic ||
+         c.score.beatsPerBar != session_.project().score.beatsPerBar ||
+         c.score.beatUnit != session_.project().score.beatUnit))
         throw SettingsValidationError("optionsCurrentKey", trText("ui.staff.guide_only"));
-    if (!c.classroom && project_.staffPerformance)
+    if (!c.classroom && session_.project().staffPerformance)
     {
         if (c.primaryStaffProgram < 0 || c.primaryStaffProgram > 127)
             throw SettingsValidationError("optionsCurrentProgramA", trText("messages.domain.program_range"));
         if (c.otherStaffProgram < 0 || c.otherStaffProgram > 127)
             throw SettingsValidationError("optionsCurrentProgramB", trText("messages.domain.program_range"));
         const char *changedField = nullptr;
-        if (c.score.versePrograms != project_.score.versePrograms)
+        if (c.score.versePrograms != session_.project().score.versePrograms)
             changedField = "optionsCurrentProgramA";
-        else if (c.score.baseVelocity != project_.score.baseVelocity)
+        else if (c.score.baseVelocity != session_.project().score.baseVelocity)
             changedField = "optionsCurrentVelocity";
-        else if (c.score.accentBeats != project_.score.accentBeats)
+        else if (c.score.accentBeats != session_.project().score.accentBeats)
             changedField = "optionsCurrentAccent";
         if (changedField)
             throw SettingsValidationError(changedField, trText("ui.staff.preserved_performance"));
@@ -281,28 +282,30 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
     validateAppSettings(s, &settings_);
     if (busy_ || audioLoading_ || notePreviewLoading_)
         throw std::runtime_error(trText("messages.options.busy").toStdString());
-    if (!c.classroom && !project_.numberedComposition && !c.score.notes.empty() &&
+    if (!c.classroom && !session_.project().numberedComposition && !c.score.notes.empty() &&
         !buildTimeline(c.score, c.transpose).valid())
         throw std::runtime_error(trText("messages.options.score_invalid").toStdString());
     if (!c.classroom && c.playbackSource > 0)
     {
-        if (!project_.audioSource || (c.playbackSource == 2 && project_.audioSource->vocalsPath.empty()) ||
-            (c.playbackSource == 3 && project_.audioSource->instrumentalPath.empty()))
+        if (!session_.project().audioSource ||
+            (c.playbackSource == 2 && session_.project().audioSource->vocalsPath.empty()) ||
+            (c.playbackSource == 3 && session_.project().audioSource->instrumentalPath.empty()))
             throw std::runtime_error(trText("messages.options.source_missing").toStdString());
     }
-    const bool scoreChanged = !c.classroom && project_.score != c.score;
+    const bool scoreChanged = !c.classroom && session_.project().score != c.score;
     std::optional<NumberedComposition> preparedComposition;
     NumberedScoreLayout preparedLayout;
     QImage preparedImage;
-    if (!c.classroom && project_.numberedComposition && (scoreChanged || c.transpose != player_.transpose()))
+    if (!c.classroom && session_.project().numberedComposition &&
+        (scoreChanged || c.transpose != player_.transpose()))
     {
         try
         {
-            validateNumberedComposition(c.score, *project_.numberedComposition, c.transpose);
+            validateNumberedComposition(c.score, *session_.project().numberedComposition, c.transpose);
             if (scoreChanged)
             {
                 auto candidate = c.score;
-                preparedComposition = *project_.numberedComposition;
+                preparedComposition = *session_.project().numberedComposition;
                 compositionTimeline(candidate, *preparedComposition);
                 compositionPlaybackPlan(candidate, *preparedComposition);
                 preparedImage = renderNumberedComposition(candidate, *preparedComposition, activeNumberedVoice_,
@@ -315,16 +318,17 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
         }
     }
     const auto old = settings_;
-    const bool staffProgramsChanged = !c.classroom && project_.staffPerformance &&
-                                      (c.primaryStaffProgram != project_.staffPerformance->primaryProgram ||
-                                       c.otherStaffProgram != project_.staffPerformance->otherProgram);
+    const bool staffProgramsChanged =
+        !c.classroom && session_.project().staffPerformance &&
+        (c.primaryStaffProgram != session_.project().staffPerformance->primaryProgram ||
+         c.otherStaffProgram != session_.project().staffPerformance->otherProgram);
     AccompanimentSettings oldStaffSettings;
     AccompanimentSettings newStaffSettings;
     if (staffProgramsChanged)
     {
         oldStaffSettings.originalStaff = newStaffSettings.originalStaff = true;
-        oldStaffSettings.chordProgram = project_.staffPerformance->primaryProgram;
-        oldStaffSettings.bassProgram = project_.staffPerformance->otherProgram;
+        oldStaffSettings.chordProgram = session_.project().staffPerformance->primaryProgram;
+        oldStaffSettings.bassProgram = session_.project().staffPerformance->otherProgram;
         newStaffSettings.chordProgram = c.primaryStaffProgram;
         newStaffSettings.bassProgram = c.otherStaffProgram;
     }
@@ -361,45 +365,48 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
     metronome_->setChecked(s.metronome);
     if (!c.classroom)
     {
-        const bool mixChanged = project_.practiceMix.melodyEnabled != c.mix.melodyEnabled ||
-                                project_.practiceMix.accompanimentEnabled != c.mix.accompanimentEnabled ||
-                                project_.practiceMix.melodyVolume != c.mix.melodyVolume ||
-                                project_.practiceMix.accompanimentVolume != c.mix.accompanimentVolume;
-        const auto &score = project_.score;
+        const bool mixChanged =
+            session_.project().practiceMix.melodyEnabled != c.mix.melodyEnabled ||
+            session_.project().practiceMix.accompanimentEnabled != c.mix.accompanimentEnabled ||
+            session_.project().practiceMix.melodyVolume != c.mix.melodyVolume ||
+            session_.project().practiceMix.accompanimentVolume != c.mix.accompanimentVolume;
+        const auto &score = session_.project().score;
         const bool performanceChanged = score.versePrograms != c.score.versePrograms ||
                                         score.baseVelocity != c.score.baseVelocity ||
                                         score.accentBeats != c.score.accentBeats;
         std::optional<MaterialState> before;
-        if ((project_.numberedComposition || canReflowNumberedImage() ||
-             (project_.generatedNotation && score.editorMinimumBars > 0 && !project_.staffPerformance)) &&
+        if ((session_.project().numberedComposition || canReflowNumberedImage() ||
+             (session_.project().generatedNotation && score.editorMinimumBars > 0 &&
+              !session_.project().staffPerformance)) &&
             (score.bpm != c.score.bpm || score.tonic != c.score.tonic ||
              score.beatsPerBar != c.score.beatsPerBar || score.beatUnit != c.score.beatUnit))
         {
             before = materialState();
             before->numberedScore = score;
         }
-        loading_ = true;
-        if (project_.staffPerformance && c.score.bpm != project_.score.bpm &&
-            project_.processing.value("tempoNeedsConfirmation").toBool())
+        session_.setLoading(true);
+        if (session_.project().staffPerformance && c.score.bpm != session_.project().score.bpm &&
+            session_.project().processing.value("tempoNeedsConfirmation").toBool())
         {
-            project_.processing.insert("tempoNeedsConfirmation", false);
-            project_.processing.insert("tempoSource", "options-user-confirmed");
-            project_.processing.insert("confirmedQuarterBpm", c.score.bpm);
+            session_.project().processing.insert("tempoNeedsConfirmation", false);
+            session_.project().processing.insert("tempoSource", "options-user-confirmed");
+            session_.project().processing.insert("confirmedQuarterBpm", c.score.bpm);
         }
-        project_.score = c.score;
+        session_.project().score = c.score;
         if (preparedComposition)
         {
-            project_.numberedComposition = std::move(preparedComposition);
-            project_.score.notes = numberedVoice(*project_.numberedComposition, activeNumberedVoice_).notes;
-            project_.image = std::move(preparedImage);
+            session_.project().numberedComposition = std::move(preparedComposition);
+            session_.project().score.notes =
+                numberedVoice(*session_.project().numberedComposition, activeNumberedVoice_).notes;
+            session_.project().image = std::move(preparedImage);
             numberedLayout_ = std::move(preparedLayout);
         }
-        if (project_.staffPerformance)
+        if (session_.project().staffPerformance)
         {
-            project_.staffPerformance->primaryProgram = c.primaryStaffProgram;
-            project_.staffPerformance->otherProgram = c.otherStaffProgram;
+            session_.project().staffPerformance->primaryProgram = c.primaryStaffProgram;
+            session_.project().staffPerformance->otherProgram = c.otherStaffProgram;
         }
-        project_.practiceMix = c.mix;
+        session_.project().practiceMix = c.mix;
         key_->setCurrentIndex(key_->findData(c.score.tonic));
         tempo_->setValue(c.score.bpm);
         meterTop_->setValue(c.score.beatsPerBar);
@@ -409,14 +416,14 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
         for (auto *combo : {programA_, programB_})
         {
             const int program =
-                project_.staffPerformance
+                session_.project().staffPerformance
                     ? (combo == programA_ ? c.primaryStaffProgram : c.otherStaffProgram)
                     : (combo == programA_ ? programForVerse(c.score, 0) : programForVerse(c.score, 1));
             if (combo->findData(program) < 0)
                 addTranslatedItem(combo, "ui.instrument.gm", program, {QString::number(program + 1)});
             combo->setCurrentIndex(combo->findData(program));
         }
-        loading_ = false;
+        session_.setLoading(false);
         if (before)
             commitMaterialEdit(*before, "ui.editor.properties");
         if ((scoreChanged && !before) || performanceChanged || mixChanged || staffProgramsChanged ||
@@ -424,9 +431,9 @@ bool MainWindow::applyOptions(const AppSettings &s, const OptionsContext &c)
             c.playbackSource != playbackSource_->currentIndex() ||
             c.originalSpeed != findChild<QDoubleSpinBox *>("originalSpeed")->value() ||
             c.originalVolume != findChild<QSlider *>("originalVolume")->value() / 100.0)
-            markModified();
+            session_.markModified();
         if (scoreChanged)
-            rebuild(true, !project_.numberedComposition);
+            rebuild(true, !session_.project().numberedComposition);
         else
         {
             player_.setPracticeMix(c.mix);

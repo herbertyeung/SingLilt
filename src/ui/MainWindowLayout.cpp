@@ -215,7 +215,7 @@ void MainWindow::createHeader(QVBoxLayout *layout)
     connect(staffPageSelector_, &QComboBox::currentIndexChanged, this,
             [this](int index)
             {
-                if (!loading_)
+                if (!session_.loading())
                     setStaffPage(index);
             });
     for (QWidget *control :
@@ -234,8 +234,8 @@ void MainWindow::createHeader(QVBoxLayout *layout)
             [this]
             {
                 if (canEditOriginalStaff() && selectedStaffNote_ >= 0 &&
-                    selectedStaffNote_ < int(project_.staffPerformance->notes.size()))
-                    auditionStaffNote(project_.staffPerformance->notes[std::size_t(selectedStaffNote_)]);
+                    selectedStaffNote_ < int(session_.project().staffPerformance->notes.size()))
+                    auditionStaffNote(session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)]);
             });
     auto *pitchDrag = new QCheckBox(trText("ui.original_playback.pitch_drag"));
     pitchDrag->setObjectName("staffPitchDrag");
@@ -272,17 +272,17 @@ void MainWindow::createHeader(QVBoxLayout *layout)
     connect(tempo_, &QDoubleSpinBox::valueChanged, this,
             [this](double bpm)
             {
-                if (loading_)
+                if (session_.loading())
                     return;
-                if (project_.numberedComposition || canReflowNumberedImage())
+                if (session_.project().numberedComposition || canReflowNumberedImage())
                 {
-                    auto score = project_.score;
+                    auto score = session_.project().score;
                     score.bpm = bpm;
                     applyNumberedMetadata(std::move(score));
                     return;
                 }
-                project_.score.bpm = bpm;
-                markModified();
+                session_.project().score.bpm = bpm;
+                session_.markModified();
                 rebuild(true);
             });
     notationStyle_ = new QComboBox;
@@ -296,7 +296,7 @@ void MainWindow::createHeader(QVBoxLayout *layout)
                      [this](int index)
                      {
                          const int style = notationStyle_->itemData(index).toInt();
-                         if (!loading_ && style >= 0)
+                         if (!session_.loading() && style >= 0)
                              setNotationStyle(static_cast<NotationStyle>(style));
                      });
     numberedImageView_ = new QComboBox;
@@ -399,11 +399,11 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
     options->addWidget(accentBeats_);
     auto changePerformance = [this]
     {
-        if (loading_ || project_.staffPerformance || project_.score.notes.empty())
+        if (session_.loading() || session_.project().staffPerformance || session_.project().score.notes.empty())
             return;
-        project_.score.baseVelocity = velocity_->value();
-        project_.score.accentBeats = accentBeats_->isChecked();
-        markModified();
+        session_.project().score.baseVelocity = velocity_->value();
+        session_.project().score.accentBeats = accentBeats_->isChecked();
+        session_.markModified();
         rebuild(true);
     };
     QObject::connect(velocity_, &QSpinBox::valueChanged, this, changePerformance);
@@ -417,47 +417,47 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
     QObject::connect(key_, &QComboBox::currentIndexChanged, this,
                      [this](int i)
                      {
-                         if (!loading_)
+                         if (!session_.loading())
                          {
-                             if (project_.numberedComposition || canReflowNumberedImage())
+                             if (session_.project().numberedComposition || canReflowNumberedImage())
                              {
-                                 auto score = project_.score;
+                                 auto score = session_.project().score;
                                  score.tonic = key_->itemData(i).toInt();
                                  applyNumberedMetadata(std::move(score));
                                  return;
                              }
-                             if (project_.staffPerformance && !project_.staffImagePlayback &&
-                                 project_.notationStyle == NotationStyle::Numbered)
+                             if (session_.project().staffPerformance && !session_.project().staffImagePlayback &&
+                                 session_.project().notationStyle == NotationStyle::Numbered)
                              {
                                  updateNumberedMetadata();
                                  return;
                              }
-                             project_.score.tonic = key_->itemData(i).toInt();
-                             markModified();
+                             session_.project().score.tonic = key_->itemData(i).toInt();
+                             session_.markModified();
                              rebuild(true);
                          }
                      });
     auto meterChanged = [this]
     {
-        if (!loading_)
+        if (!session_.loading())
         {
-            if (numberedEditorActive() || project_.numberedComposition || canReflowNumberedImage())
+            if (numberedEditorActive() || session_.project().numberedComposition || canReflowNumberedImage())
             {
-                auto score = project_.score;
+                auto score = session_.project().score;
                 score.beatsPerBar = meterTop_->value();
                 score.beatUnit = meterBottom_->currentData().toInt();
                 applyNumberedMetadata(std::move(score));
                 return;
             }
-            if (project_.staffPerformance && !project_.staffImagePlayback &&
-                project_.notationStyle == NotationStyle::Numbered)
+            if (session_.project().staffPerformance && !session_.project().staffImagePlayback &&
+                session_.project().notationStyle == NotationStyle::Numbered)
             {
                 updateNumberedMetadata();
                 return;
             }
-            project_.score.beatsPerBar = meterTop_->value();
-            project_.score.beatUnit = meterBottom_->currentData().toInt();
-            markModified();
+            session_.project().score.beatsPerBar = meterTop_->value();
+            session_.project().score.beatUnit = meterBottom_->currentData().toInt();
+            session_.markModified();
             rebuild(true);
         }
     };
@@ -467,8 +467,8 @@ void MainWindow::createScoreOptions(QVBoxLayout *layout)
                      [this](int v)
                      {
                          player_.setTranspose(v);
-                         if (!loading_)
-                             markModified();
+                         if (!session_.loading())
+                             session_.markModified();
                          QSignalBlocker blocker(transpose_);
                          transpose_->setValue(player_.transpose());
                          if (!player_.errorString().isEmpty())
@@ -683,9 +683,9 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
     propertiesScroll->setWidget(scoreProperties_);
     scoreProperties_->edited = [this]
     {
-        if (loading_ || !numberedEditorActive())
+        if (session_.loading() || !numberedEditorActive())
             return;
-        applyNumberedMetadata(scoreProperties_->editedScore(project_.score));
+        applyNumberedMetadata(scoreProperties_->editedScore(session_.project().score));
     };
     editorInspectorTabs_->addTab(propertiesScroll, trText("ui.editor.properties"));
     editorInspectorTabs_->addTab(legacyScroll, trText("ui.editor.notes"));
@@ -701,9 +701,9 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
     staffNoteEditor_->draftPreviewChanged = [this](const StaffPerformanceNote &note)
     {
         if (!canEditOriginalStaff(true) || selectedStaffNote_ < 0 ||
-            selectedStaffNote_ >= int(project_.staffPerformance->notes.size()))
+            selectedStaffNote_ >= int(session_.project().staffPerformance->notes.size()))
             return;
-        const auto &before = project_.staffPerformance->notes[std::size_t(selectedStaffNote_)];
+        const auto &before = session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)];
         previewStaffInspectorNote(before, note);
     };
     staffNoteEditor_->auditionRequested = [this](const auto &note)
@@ -787,7 +787,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     QObject::connect(verseView_, &QComboBox::currentIndexChanged, this,
                      [this](int index)
                      {
-                         if (!loading_)
+                         if (!session_.loading())
                              seekVerse(verseView_->itemData(index).toInt());
                      });
     programA_ = new QComboBox;
@@ -857,11 +857,11 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                      [this](bool enabled)
                      {
                          player_.setMetronome(enabled);
-                         if (!loading_)
+                         if (!session_.loading())
                          {
                              settings_.metronome = enabled;
                              QSettings().setValue("audio/metronome", enabled);
-                             markModified();
+                             session_.markModified();
                          }
                      });
     auto *instrumentRow = new QHBoxLayout;
@@ -890,7 +890,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     QObject::connect(practiceSpeed_, &QDoubleSpinBox::valueChanged, this,
                      [this](double speed)
                      {
-                         if (loading_)
+                         if (session_.loading())
                              return;
                          if (playbackSource_->currentData().toInt() > 0)
                              findChild<QDoubleSpinBox *>("originalSpeed")->setValue(speed);
@@ -900,7 +900,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                          practiceSpeed_->setValue(playbackSource_->currentData().toInt() > 0
                                                       ? findChild<QDoubleSpinBox *>("originalSpeed")->value()
                                                       : player_.speed());
-                         markModified();
+                         session_.markModified();
                      });
     auto *a = button("ui.transport.loop_start", practiceRow);
     a->setObjectName("practiceLoopStart");
@@ -924,29 +924,29 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                      {
                          loopStart_ = practicePositionTick();
                          ++loopEditRevision_;
-                         markModified();
-                         setStatus("ui.status.loop_start", {clockText(timeline_.secondsAtTick(loopStart_))});
+                         session_.markModified();
+                         setStatus("ui.status.loop_start", {clockText(timeline().secondsAtTick(loopStart_))});
                      });
     QObject::connect(b, &QPushButton::clicked, this,
                      [this]
                      {
                          loopEnd_ = practicePositionTick();
                          ++loopEditRevision_;
-                         markModified();
-                         setStatus("ui.status.loop_end", {clockText(timeline_.secondsAtTick(loopEnd_))});
+                         session_.markModified();
+                         setStatus("ui.status.loop_end", {clockText(timeline().secondsAtTick(loopEnd_))});
                      });
     QObject::connect(loop_, &QCheckBox::toggled, this,
                      [this](bool on)
                      {
-                         if (!loading_)
+                         if (!session_.loading())
                          {
                              ++loopEditRevision_;
-                             markModified();
+                             session_.markModified();
                          }
                          if (on && loopEnd_ <= loopStart_)
                          {
                              loopStart_ = 0;
-                             loopEnd_ = timeline_.durationTicks;
+                             loopEnd_ = timeline().durationTicks;
                          }
                      });
     auto *mix = new QHBoxLayout;
@@ -978,7 +978,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
                          if (playbackSource_->currentData().toInt() > 0)
                          {
                              findChild<QSlider *>("originalVolume")->setValue(value);
-                             markModified();
+                             session_.markModified();
                          }
                          else
                              updatePracticeMix();
@@ -1017,8 +1017,8 @@ void MainWindow::refreshPlaybackWorkspace()
     findChild<QWidget *>("practiceTransportControls")->setVisible(practicing);
     findChild<QWidget *>("practiceMixControls")->setVisible(practicing && details->isChecked());
     if (auto *enter = findChild<QAction *>("menuPracticeMode"))
-        enter->setEnabled(!practicing && timeline_.valid() &&
-                          (!timeline_.events.empty() || project_.staffPerformance.has_value()));
+        enter->setEnabled(!practicing && timeline().valid() &&
+                          (!timeline().events.empty() || session_.project().staffPerformance.has_value()));
     if (auto *leave = findChild<QAction *>("menuCorrectionMode"))
         leave->setEnabled(practicing);
 }
@@ -1029,7 +1029,7 @@ void MainWindow::refreshSourceControls()
     const QSignalBlocker speedBlock(practiceSpeed_), volumeBlock(volume_);
     practiceSpeed_->setValue(original ? findChild<QDoubleSpinBox *>("originalSpeed")->value() : player_.speed());
     volume_->setValue(original ? findChild<QSlider *>("originalVolume")->value()
-                               : int(project_.practiceMix.melodyVolume * 100));
+                               : int(session_.project().practiceMix.melodyVolume * 100));
     transpose_->setEnabled(!original);
     if (original)
         bindText(transpose_, "ui.product.original_transpose", "toolTip");

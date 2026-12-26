@@ -49,9 +49,9 @@ void MainWindow::editNumberedStructure(bool repeat)
     try
     {
         auto composition = currentNumberedComposition();
-        const auto measures = numberedMeasures(project_.score, composition);
+        const auto measures = numberedMeasures(session_.project().score, composition);
         const int count = int(measures.size());
-        const auto current = selected_ >= 0 ? project_.score.notes[std::size_t(selected_)].measure
+        const auto current = selected_ >= 0 ? session_.project().score.notes[std::size_t(selected_)].measure
                                             : int(numberedMeasureAt(measures, numberedInputTick_));
         QDialog dialog(this);
         dialog.setWindowTitle(trText(repeat ? "ui.editor.measure_repeat" : "ui.editor.measure_properties"));
@@ -248,8 +248,8 @@ void MainWindow::editNumberedStructure(bool repeat)
             spec.bpm = tempo->value();
             spec.tonic = tonic->currentData().toInt();
         }
-        commitNumberedComposition(project_.score, std::move(composition), activeNumberedVoice_, selected_,
-                                  repeat ? "ui.editor.measure_repeat" : "ui.editor.measure_properties");
+        commitNumberedComposition(session_.project().score, std::move(composition), activeNumberedVoice_,
+                                  selected_, repeat ? "ui.editor.measure_repeat" : "ui.editor.measure_properties");
     }
     catch (const std::exception &error)
     {

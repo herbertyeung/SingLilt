@@ -5,12 +5,10 @@
 #include "PianoInputPanel.h"
 #include "MainWindow.h"
 #include "NotationRenderer.h"
-#include "NumberedEditorToolbar.h"
 #include "PianoKeyboard.h"
 #include "PianoPerformanceDialog.h"
 #include "PianoTakeView.h"
 #include "ScoreView.h"
-#include "WorkspaceHeader.h"
 #include "domain/NumberedEditing.h"
 #include "i18n/LanguageManager.h"
 #include <QAction>
@@ -22,7 +20,6 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -81,7 +78,7 @@ PianoInputPanel::PianoInputPanel(MainWindow &window, QWidget *workspace)
             {
                 if (capturing() || !window_.numberedEditorActive())
                     return;
-                auto score = window_.project_.score;
+                auto score = window_.project().score;
                 score.bpm = bpm;
                 window_.applyNumberedMetadata(std::move(score));
             });
@@ -138,7 +135,7 @@ PianoInputPanel::PianoInputPanel(MainWindow &window, QWidget *workspace)
     connect(grid_, &QComboBox::activated, this, [this] { keyboard_->setFocus(); });
     connect(discard_, &QPushButton::clicked, this, &PianoInputPanel::discardRecording);
     connect(requantize_, &QPushButton::clicked, this, &PianoInputPanel::insertRecording);
-    connect(&window_.materialUndo_, &QUndoStack::indexChanged, this,
+    connect(&window_.session().history().stack(), &QUndoStack::indexChanged, this,
             [this]
             {
                 // A take can be re-quantized only until another edit changes its insertion point.
@@ -174,7 +171,7 @@ void PianoInputPanel::retranslate()
 void PianoInputPanel::refreshScore()
 {
     const QSignalBlocker blocker(tempo_);
-    tempo_->setValue(window_.project_.score.bpm);
+    tempo_->setValue(window_.project().score.bpm);
     updateControls();
 }
 
@@ -240,7 +237,7 @@ void PianoInputPanel::switchMode(Mode mode)
     keyboard_->setPerformanceMode(mode_ != Step);
     refreshScore();
     if (mode_ == Step)
-        window_.view_->setFocus();
+        window_.scoreView()->setFocus();
     else
     {
         keyboard_->setFocus();
@@ -252,12 +249,8 @@ bool PianoInputPanel::prepareAudio()
 {
     if (ready_)
         return true;
-    if (window_.busy_ || window_.audioLoading_ || window_.notePreviewLoading_ || !window_.classroom_.isNull())
+    if (!window_.preparePianoAudio())
         return false;
-    window_.playIntent_ = false;
-    window_.player_.releaseAudioDevice();
-    window_.originalAudio_.pause();
-    window_.updatePlayback();
     ready_ = silentForCheck_ ? session_.openSilentForCheck() : session_.open();
     if (ready_)
         monitor_.start(66);
@@ -417,7 +410,7 @@ bool PianoInputPanel::eventFilter(QObject *watched, QEvent *event)
     }
     if (state_ == State::Pending)
         return false;
-    const bool scoreFocused = target == window_.view_ || target == window_.view_->viewport();
+    const bool scoreFocused = target == window_.scoreView() || target == window_.scoreView()->viewport();
     if (scoreFocused && !capturing())
     {
         // The same physical keys still play notes when the piano has focus.
@@ -454,10 +447,9 @@ bool PianoInputPanel::eventFilter(QObject *watched, QEvent *event)
 
 void PianoInputPanel::startRecording()
 {
-    if (!window_.numberedEditorActive() || window_.isRecognizing() || window_.audioLoading_ ||
-        window_.notePreviewLoading_ || !window_.resolveNoteDraft())
+    if (!window_.canRecordPiano() || !window_.resolveNoteDraft())
         return;
-    const auto &project = window_.project_;
+    const auto &project = window_.project();
     if (!project.generatedNotation || !canInsertPianoTake(project.score, window_.currentNumberedComposition()))
     {
         window_.setStatus("ui.piano.insert_unsupported");
@@ -466,25 +458,22 @@ void PianoInputPanel::startRecording()
     if (!prepareAudio())
         return;
     releaseKeys();
-    if (window_.numberedDraftTimer_->isActive())
-        window_.saveNumberedDraft();
+    if (window_.session().numberedDraftPending())
+        window_.session().saveNumberedDraft();
 
-    recordingTick_ = window_.numberedInputTick_;
-    if (window_.selected_ >= 0)
+    const auto selection = window_.materialSelection();
+    recordingTick_ = selection.inputTick;
+    if (selection.selected >= 0)
     {
         recordingTick_ = 0;
-        for (int i = 0; i < window_.selected_; ++i)
+        for (int i = 0; i < selection.selected; ++i)
             recordingTick_ += project.score.notes[std::size_t(i)].durationTicks;
     }
     hasLiveDraft_ = false;
     state_ = State::Counting;
-    window_.menuBar()->setEnabled(false);
-    window_.workspaceHeader_->setEnabled(false);
-    window_.setAcceptDrops(false);
+    window_.setPianoCaptureActive(true);
     // Keep the insertion point in view while the take is still provisional.
     workspace_->setEnabled(false);
-    window_.editorToolbar_->hide();
-    window_.inspectorScroll_->hide();
     preview_->clear();
     preview_->show();
     updateControls();
@@ -517,14 +506,14 @@ void PianoInputPanel::refreshPreview()
 {
     if (state_ == State::Recording)
     {
-        preview_->setTake(session_.liveNotes(), window_.project_.score, grid_->currentData().toInt(),
+        preview_->setTake(session_.liveNotes(), window_.project().score, grid_->currentData().toInt(),
                           recordingTick_);
         // Keep a checkpoint during long passages, but don't repeatedly write an idle take.
         if (!draftTimer_.isActive())
             draftTimer_.start();
     }
     else if (state_ == State::Pending)
-        preview_->setTake(take_, window_.project_.score, grid_->currentData().toInt(), startTick_);
+        preview_->setTake(take_, window_.project().score, grid_->currentData().toInt(), startTick_);
 }
 
 void PianoInputPanel::saveRecordingDraft()
@@ -534,18 +523,18 @@ void PianoInputPanel::saveRecordingDraft()
         return;
     try
     {
-        auto snapshot = window_.project_;
+        auto snapshot = window_.project();
         const auto take = transcribePianoTake(notes, snapshot.score, grid_->currentData().toInt());
-        const int voice = window_.activeNumberedVoice_;
+        const int voice = window_.materialSelection().activeVoice;
         const auto original = window_.currentNumberedComposition();
         auto composition = insertPianoTake(snapshot.score, original, voice, recordingTick_, take);
         window_.namePianoVoices(composition, original.nextId);
         snapshot.score.notes = numberedVoice(composition, voice).notes;
-        validateNumberedComposition(snapshot.score, composition, window_.player_.transpose());
+        validateNumberedComposition(snapshot.score, composition, window_.player().transpose());
         validateNumberedCompositionLayout(snapshot.score, composition);
         snapshot.numberedComposition = std::move(composition);
         // Generated projects rebuild the image on open. Never re-engrave the editor for an autosave.
-        if (window_.writeNumberedDraft(std::move(snapshot)))
+        if (window_.session().writeNumberedDraft(std::move(snapshot)))
             hasLiveDraft_ = true;
     }
     catch (const std::exception &error)
@@ -583,7 +572,7 @@ void PianoInputPanel::stopRecording(bool review)
     }
     // Do not retire the last successful take for a cancelled count-in or an empty recording.
     before_ = window_.currentNumberedComposition();
-    voice_ = window_.activeNumberedVoice_;
+    voice_ = window_.materialSelection().activeVoice;
     startTick_ = recordingTick_;
     take_ = std::move(*captured);
     refreshPreview();
@@ -604,12 +593,12 @@ bool PianoInputPanel::insertRecording()
     const int grid = grid_->currentData().toInt();
     try
     {
-        auto score = window_.project_.score;
+        auto score = window_.project().score;
         const auto take = transcribePianoTake(take_, score, grid);
         auto composition = insertPianoTake(score, before_, voice_, startTick_, take);
         window_.namePianoVoices(composition, before_.nextId);
         score.notes = numberedVoice(composition, voice_).notes;
-        validateNumberedComposition(score, composition, window_.player_.transpose());
+        validateNumberedComposition(score, composition, window_.player().transpose());
         const auto end = startTick_ + compositionDuration(take);
         std::int64_t tick = 0;
         int selection = -1;
@@ -632,9 +621,9 @@ bool PianoInputPanel::insertRecording()
         if (selection < 0)
             window_.selectNumberedInput(end);
         else
-            window_.view_->setCurrent(selection, true);
+            window_.scoreView()->setCurrent(selection, true);
         window_.setStatus("ui.piano.inserted", {QString::number(take_.size())});
-        window_.saveNumberedDraft();
+        window_.session().saveNumberedDraft();
         return true;
     }
     catch (const std::exception &error)
@@ -660,10 +649,10 @@ void PianoInputPanel::discardRecording()
     showEditor();
     if (hasLiveDraft_)
     {
-        if (window_.dirty_)
-            window_.saveNumberedDraft();
+        if (window_.session().dirty())
+            window_.session().saveNumberedDraft();
         else
-            window_.clearNumberedDraft();
+            window_.session().clearNumberedDraft();
     }
 }
 
@@ -673,12 +662,9 @@ void PianoInputPanel::showEditor()
     preview_->hide();
     preview_->clear();
     workspace_->setEnabled(true);
-    window_.refreshNumberedEditor();
-    window_.setAcceptDrops(true);
-    window_.workspaceHeader_->setEnabled(true);
-    window_.menuBar()->setEnabled(true);
+    window_.setPianoCaptureActive(false);
     updateControls();
-    window_.view_->setFocus();
+    window_.scoreView()->setFocus();
 }
 
 bool PianoInputPanel::finishForClose()

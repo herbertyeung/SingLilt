@@ -19,7 +19,7 @@ class WorkspaceHeader final : public QWidget
     explicit WorkspaceHeader(QWidget *parent = nullptr);
     void setActions(QAction *open, QAction *create, QAction *save, QAction *undo, QAction *redo);
     void setScoreContext(QWidget *controls);
-    void setDocument(const QString &title, const QString &path, bool modified);
+    void setDocument(const QString &title, const QString &path, bool modified, bool limitedUndo);
     void setAuthoring(bool authoring);
     void setPracticing(bool practicing);
     void retranslate();
@@ -55,7 +55,7 @@ class WorkspaceHeader final : public QWidget
     QToolBar *commands_;
     QString titleText_;
     QString path_;
-    bool modified_ = false;
+    bool limitedUndo_ = false, modified_ = false;
     bool authoring_ = false;
 };
 } // namespace singlilt

@@ -56,16 +56,6 @@ Project fixtureProject(const std::string &title, const QColor &color, const QSiz
     return project;
 }
 
-QPushButton *translatedButton(QWidget &parent, const char *key)
-{
-    for (auto *button : parent.findChildren<QPushButton *>())
-    {
-        if (button->property("_ui_text").toString() == QLatin1String(key))
-            return button;
-    }
-    return nullptr;
-}
-
 class AsyncRecognitionCheck final : public QObject
 {
   public:
@@ -169,7 +159,7 @@ class AsyncRecognitionCheck final : public QObject
         auto *a = window_.findChild<QLineEdit *>("lyricAEditor");
         auto *b = window_.findChild<QLineEdit *>("lyricBEditor");
         auto *shared = window_.findChild<QCheckBox *>("sharedLyric");
-        auto *apply = translatedButton(window_, "ui.inspector.apply");
+        auto *apply = window_.findChild<QPushButton *>("applyNoteChanges");
         if (!check(a && b && shared && apply, "editing_controls_exist"))
             return false;
         shared->setChecked(false);
@@ -258,6 +248,8 @@ class AsyncRecognitionCheck final : public QObject
             return false;
         answers_.push_back({"cloudReplaceConfirmation", acceptReplacement ? QMessageBox::Yes : QMessageBox::No});
         if (acceptReplacement)
+            answers_.push_back({"noteDraftConfirmation", dirtyAnswer});
+        if (acceptReplacement && dirtyAnswer != QMessageBox::Cancel)
             answers_.push_back({"ui.dialog.unsaved_message", dirtyAnswer});
         apply->click();
         if (phase_ == Phase::Finished)

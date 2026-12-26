@@ -39,6 +39,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -308,6 +309,8 @@ class OptionsProbe final : public QObject
                   !window_.findChild<QWidget *>("legacyScoreSettings")->isVisible() &&
                       !window_.findChild<QWidget *>("legacyAudioSettings")->isVisible() &&
                       !window_.findChild<QComboBox *>("audioBackend")->isVisible());
+            window_.setCorrectionMode(false);
+            window_.findChild<QToolButton *>("playbackDetailsToggle")->setChecked(true);
             check("Frequent controls visible on playback bar",
                   window_.findChild<QCheckBox *>("metronome")->isVisible() &&
                       window_.findChild<QComboBox *>("programA")->isVisible() &&
