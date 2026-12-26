@@ -245,6 +245,9 @@ StaffPerformance staffPerformanceFromJson(const QJsonObject &json, const Score &
             note.midiPitch <= 127 && note.staff >= 1 && note.staff <= result.staffCount && !note.voice.empty() &&
             note.voice.size() <= 256 && note.velocity >= 1 && note.velocity <= 127 && note.sourceNoteIndex >= -1 &&
             note.sourceNoteIndex < int(score.notes.size()) && note.pageIndex >= 0 && note.pageIndex <= 31);
+        // Earlier projects saved recognition scores only on the linked guide.
+        if (!note.confidence && note.sourceNoteIndex >= 0)
+            note.confidence = score.notes[std::size_t(note.sourceNoteIndex)].confidence;
         const auto box = object.value("bbox").toArray();
         requireStaff(box.size() == 4);
         for (const auto &coordinate : box)

@@ -467,6 +467,19 @@ int main(int argc, char **argv)
         check(reopened.score.notes.front().confidence == braced.score.notes.front().confidence &&
                   reopened.score.notes.front().confidence.has_value(),
               "JPP preserves guide confidence");
+        auto oldGuide = braced.score;
+        auto oldPerformance = performance;
+        const auto linked =
+            std::ranges::find_if(oldPerformance.notes, [](const auto &note) { return note.sourceNoteIndex >= 0; });
+        check(linked != oldPerformance.notes.end(), "Fixture has a linked performance note");
+        const auto position = std::size_t(linked - oldPerformance.notes.begin());
+        oldGuide.notes[std::size_t(linked->sourceNoteIndex)].confidence = 0.5;
+        linked->confidence.reset();
+        const auto restored = staffPerformanceFromJson(staffPerformanceToJson(oldPerformance), oldGuide);
+        check(restored.notes[position].confidence == 0.5, "Legacy guide-only review flags survive loading");
+        linked->confidence = 1.0;
+        const auto confirmed = staffPerformanceFromJson(staffPerformanceToJson(oldPerformance), oldGuide);
+        check(!needsReview(confirmed.notes[position].confidence), "Explicit staff confirmation takes precedence");
         auto legacy = scoreToJson(braced.score);
         auto entries = legacy.value("notes").toArray();
         auto entry = entries.first().toObject();
