@@ -138,7 +138,7 @@ PianoInputPanel::PianoInputPanel(MainWindow &window, QWidget *workspace)
     connect(grid_, &QComboBox::activated, this, [this] { keyboard_->setFocus(); });
     connect(discard_, &QPushButton::clicked, this, &PianoInputPanel::discardRecording);
     connect(requantize_, &QPushButton::clicked, this, &PianoInputPanel::insertRecording);
-    connect(&window_.materialUndo_, &QUndoStack::indexChanged, this,
+    connect(&window_.session().history().stack(), &QUndoStack::indexChanged, this,
             [this]
             {
                 // A take can be re-quantized only until another edit changes its insertion point.

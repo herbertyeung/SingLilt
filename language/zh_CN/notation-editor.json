@@ -61,6 +61,7 @@
   "ui.editor.preview_mode": "预览",
   "ui.editor.more": "更多",
   "ui.editor.unsaved": "未保存",
+  "ui.editor.limited_undo": "未保存 · 仅可撤销乐谱编辑",
   "ui.editor.modified": "有未保存更改",
   "ui.editor.saved": "已保存",
   "ui.editor.zoom": "缩放",

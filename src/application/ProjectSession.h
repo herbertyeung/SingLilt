@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 #pragma once
+#include "MaterialHistory.h"
 #include "domain/Timeline.h"
 #include "storage/ProjectStore.h"
 #include <QFileInfo>
@@ -44,7 +45,7 @@ class ProjectSession : public QObject
     }
     bool dirty() const
     {
-        return dirty_;
+        return !history_.stack().isClean();
     }
     bool loading() const
     {
@@ -55,9 +56,13 @@ class ProjectSession : public QObject
         loading_ = loading;
     }
     void markModified();
-    void updateDirty(bool clean)
+    MaterialHistory &history()
     {
-        dirty_ = nonMaterialDirty_ || !clean;
+        return history_;
+    }
+    const MaterialHistory &history() const
+    {
+        return history_;
     }
     static Project newNumberedProject(Score score, const AppSettings &settings);
     bool open(const QString &path, bool hasDraft, const std::function<bool()> &confirmDiscard,
@@ -91,8 +96,9 @@ class ProjectSession : public QObject
     bool saveStaffEditRecoverySnapshot();
     std::function<ProjectPracticeSettings()> practice_;
     Project project_;
+    MaterialHistory history_{project_};
     Timeline timeline_;
-    bool loading_ = false, dirty_ = false, nonMaterialDirty_ = false;
+    bool loading_ = false;
     QString projectPath_;
     QTimer *staffRecoveryTimer_ = nullptr;
     QString staffRecoverySession_;

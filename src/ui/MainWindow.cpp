@@ -332,11 +332,17 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     QSettings settings;
     settings_ = loadAppSettings();
     vision_ = settings_.vision;
-    materialUndo_.setUndoLimit(100);
     connect(&session_, &ProjectSession::statusChanged, this, &MainWindow::setStatus);
     connect(&session_, &ProjectSession::modified, this, &MainWindow::refreshProjectIdentity);
     createUi();
-    connect(&materialUndo_, &QUndoStack::indexChanged, this,
+    connect(&session_.history(), &MaterialHistory::aboutToRestore, this,
+            [this]
+            {
+                if (accompanimentPanel_)
+                    accompanimentPanel_->reject();
+            });
+    connect(&session_.history(), &MaterialHistory::restored, this, &MainWindow::restoreMaterialView);
+    connect(&session_.history().stack(), &QUndoStack::indexChanged, this,
             [this]
             {
                 refreshProjectIdentity();
@@ -535,7 +541,6 @@ void MainWindow::setProject(Project project, bool modified, std::optional<Number
     inputDynamic_ = 0;
     inputAccent_ = inputStaccato_ = false;
     debugText_.clear();
-    materialUndo_.clear();
     selected_ = -1;
     selectedStaffNote_ = -1;
     numberedInputTick_ = 0;

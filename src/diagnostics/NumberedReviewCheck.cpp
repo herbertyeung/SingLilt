@@ -1006,18 +1006,19 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                               window.selected_ == 1 && window.project().score == beforeDelete);
                         scoreKey(Qt::Key_0, pad[0], Qt::KeypadModifier);
                         const auto rest = window.project().score;
-                        const int history = window.materialUndo_.index();
+                        const int history = window.session().history().stack().index();
                         scoreKey(Qt::Key_Up, 0xe048, Qt::ShiftModifier);
                         check("Numpad zero makes a rest and Shift+Up leaves it unchanged",
                               rest.notes.size() == 2 && rest.notes[1].degree == 0 &&
                                   rest.notes[1].durationTicks == 240 && window.project().score == rest &&
-                                  window.materialUndo_.index() == history);
+                                  window.session().history().stack().index() == history);
                         window.selectNumberedInput(numberedDuration(rest));
                         const int preset = window.inputOctave_;
                         scoreKey(Qt::Key_Down, 0xe050, Qt::ShiftModifier);
                         check("No selection means no octave edit or entry preset change",
                               window.selected_ == -1 && window.inputOctave_ == preset &&
-                                  window.project().score == rest && window.materialUndo_.index() == history);
+                                  window.project().score == rest &&
+                                  window.session().history().stack().index() == history);
                         single.score.notes[0].octave = -4;
                         single.score.notes[1].octave = 4;
                         setup(single);
@@ -1227,7 +1228,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     auto *grid = panel->grid_;
                     grid->setCurrentIndex(grid->findData(120));
                     const auto before = projectToJson(window.project());
-                    const int history = window.materialUndo_.index();
+                    const int history = window.session().history().stack().index();
                     click("pianoLiveRecord");
                     QApplication::processEvents();
                     check("Recording keeps the keyboard usable and locks the score",
@@ -1260,7 +1261,8 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     const auto rasters = numberedRasterizationCount();
                     panel->saveRecordingDraft();
                     check("Live autosave leaves the document, history and score images unchanged",
-                          projectToJson(window.project()) == before && window.materialUndo_.index() == history &&
+                          projectToJson(window.project()) == before &&
+                              window.session().history().stack().index() == history &&
                               !window.hasUnsavedChanges() && numberedRasterizationCount() == rasters);
                     const auto draft = loadProject(window.session().numberedDraftPath());
                     check("The recording draft reopens with both voices and the original suffix",
@@ -1299,7 +1301,7 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                     };
                     check("Stop inserts one chord before the selected note and preserves both original notes",
                           !panel->capturing() && window.view_->isVisible() && window.view_->isEnabled() &&
-                              insertedChord(120) && window.materialUndo_.index() == history + 1);
+                              insertedChord(120) && window.session().history().stack().index() == history + 1);
                     grid->setCurrentIndex(grid->findData(240));
                     for (bool countIn : {true, false})
                     {
@@ -1312,11 +1314,11 @@ void runNumberedReviewCheck(MainWindow &window, const QCommandLineParser &args, 
                                       : "Stopping an empty recording keeps the previous take",
                               !panel->capturing() && panel->take_.size() == 2 && panel->requantize_->isVisible() &&
                                   panel->requantize_->isEnabled() && insertedChord(120) &&
-                                  window.materialUndo_.index() == history + 1);
+                                  window.session().history().stack().index() == history + 1);
                     }
                     click("pianoLiveRequantize");
                     check("Requantizing replaces the take instead of inserting it twice",
-                          insertedChord(240) && window.materialUndo_.index() == history + 2);
+                          insertedChord(240) && window.session().history().stack().index() == history + 2);
                     window.undoMaterialEdit();
                     check("Undoing quantization restores the recorded take", insertedChord(120));
                     window.undoMaterialEdit();

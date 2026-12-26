@@ -203,7 +203,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                 {
                     window.selectNote(index, false);
                     const auto before = window.project().score;
-                    const int history = window.materialUndo_.index();
+                    const int history = window.session().history().stack().index();
                     const int preset = window.inputDuration_;
                     window.lyricEdit_->setText("keep rhythm draft");
                     QTimer::singleShot(0, &window,
@@ -216,7 +216,7 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     click("editorDotted");
                     check("Cancel dotted change preserves model, preset, draft and checked state",
                           window.project().score == before && window.inputDuration_ == preset &&
-                              window.materialUndo_.index() == history &&
+                              window.session().history().stack().index() == history &&
                               window.lyricEdit_->text() == "keep rhythm draft" &&
                               dottedButton->isChecked() == (index == 1));
                     window.lyricEdit_->setText("");
@@ -326,10 +326,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setProject(repeated);
                     window.selectNote(5, false);
                     const auto beforeEnding = window.project().score;
-                    const int history = window.materialUndo_.index();
+                    const int history = window.session().history().stack().index();
                     check("A rest spanning the first ending preserves score, selection and history",
                           applyRest(2) == 1 && window.project().score == beforeEnding && window.selected_ == 5 &&
-                              window.materialUndo_.index() == history && !window.hasUnsavedChanges());
+                              window.session().history().stack().index() == history &&
+                              !window.hasUnsavedChanges());
 
                     project.score.notes = {Note{}, Note{}};
                     project.score.notes[1].degree = 3;
@@ -392,11 +393,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setCorrectionMode(true);
                     window.selectNote(0, false);
                     const auto unchanged = projectToJson(window.project());
-                    const int beforeCancel = window.materialUndo_.index();
+                    const int beforeCancel = window.session().history().stack().index();
                     const int cancelCount = applyRest(2, false);
                     check("Target-measure cancellation is atomic",
                           cancelCount == 1 && projectToJson(window.project()) == unchanged &&
-                              window.materialUndo_.index() == beforeCancel);
+                              window.session().history().stack().index() == beforeCancel);
                     const int targetCount = applyRest(2);
                     const auto &split = window.project().score.notes;
                     check("UI can replace an internal measure of a sustained note",
@@ -405,11 +406,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                               split[2].durationTicks == 960 && split[2].tieToNext &&
                               split[3].durationTicks == 480);
                     const auto afterRest = window.project().score;
-                    const auto afterHistory = window.materialUndo_.index();
+                    const auto afterHistory = window.session().history().stack().index();
                     applyRest(2);
                     check("Repeated target rest keeps selection without adding history",
-                          window.project().score == afterRest && window.materialUndo_.index() == afterHistory &&
-                              window.selected_ == 1);
+                          window.project().score == afterRest &&
+                              window.session().history().stack().index() == afterHistory && window.selected_ == 1);
 
                     Project wide;
                     wide.generatedNotation = true;
@@ -419,10 +420,11 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.setProject(wide);
                     window.setCorrectionMode(true);
                     const auto original = window.project().score;
-                    const auto historyIndex = window.materialUndo_.index();
+                    const auto historyIndex = window.session().history().stack().index();
                     applyRest(1);
                     check("Oversized rest layout rejects without editing score or history",
-                          window.project().score == original && window.materialUndo_.index() == historyIndex);
+                          window.project().score == original &&
+                              window.session().history().stack().index() == historyIndex);
                     Project dense;
                     dense.generatedNotation = true;
                     dense.score.editorMinimumBars = 1;
@@ -438,14 +440,15 @@ void runNumberedRhythmCheck(MainWindow &window, const QCommandLineParser &args, 
                         const auto beforeScore = window.project().score;
                         const auto beforeImage = window.project().image;
                         const auto beforeTick = window.numberedInputTick_;
-                        const int beforeHistory = window.materialUndo_.index();
+                        const int beforeHistory = window.session().history().stack().index();
                         QKeyEvent noteKey(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier);
                         QApplication::sendEvent(window.view_, &noteKey);
                         if (window.project().score == beforeScore)
                         {
-                            rejectedAtomically =
-                                window.project().image == beforeImage && window.numberedInputTick_ == beforeTick &&
-                                window.selected_ == -1 && window.materialUndo_.index() == beforeHistory;
+                            rejectedAtomically = window.project().image == beforeImage &&
+                                                 window.numberedInputTick_ == beforeTick &&
+                                                 window.selected_ == -1 &&
+                                                 window.session().history().stack().index() == beforeHistory;
                             break;
                         }
                     }

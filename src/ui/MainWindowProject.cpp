@@ -185,7 +185,6 @@ void MainWindow::save(bool saveAs)
     try
     {
         session_.save(path);
-        materialUndo_.setClean();
         refreshProjectIdentity();
         rememberProject(session_.path());
     }

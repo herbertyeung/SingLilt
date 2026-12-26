@@ -15,7 +15,6 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QStringList>
-#include <QUndoStack>
 #include <functional>
 #include <memory>
 class QBoxLayout;
@@ -283,26 +282,10 @@ class MainWindow : public QMainWindow
     void configureCloud();
     void editRepeats();
     void showError(const QString &text);
-    struct MaterialState
-    {
-        std::vector<Note> notes;
-        std::vector<RepeatSection> repeats;
-        QStringList warnings;
-        std::vector<AudioLyricTiming> lyricTimings;
-        int selected = -1;
-        std::int64_t loopStart = 0, loopEnd = 0;
-        std::uint64_t loopRevision = 0;
-        std::optional<Project> staffProject;
-        int selectedStaffNote = -1;
-        std::optional<Score> numberedScore;
-        std::optional<NumberedComposition> numberedComposition;
-        int activeVoice = 1;
-        std::int64_t inputTick = 0;
-    };
+    MaterialSelection materialSelection() const;
     MaterialState materialState() const;
     void commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly = false);
-    void restoreMaterialState(const MaterialState &state);
-    void restoreStaffAnchorState(const MaterialState &state);
+    void restoreMaterialView(const MaterialState &state, bool anchorOnly);
     void undoMaterialEdit();
     void redoMaterialEdit();
     bool hasNoteDraft() const;
@@ -351,7 +334,6 @@ class MainWindow : public QMainWindow
     bool busy_ = false;
     bool loadingNote_ = false;
     bool correctionMode_ = false;
-    QUndoStack materialUndo_;
     QWidget *inspectorScroll_ = nullptr;
     QPushButton *practiceModeButton_ = nullptr;
     QPushButton *correctionModeButton_ = nullptr;

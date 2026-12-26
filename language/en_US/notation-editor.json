@@ -61,6 +61,7 @@
   "ui.editor.preview_mode": "Preview",
   "ui.editor.more": "More",
   "ui.editor.unsaved": "Unsaved",
+  "ui.editor.limited_undo": "Unsaved · Score undo only",
   "ui.editor.modified": "Unsaved changes",
   "ui.editor.saved": "Saved",
   "ui.editor.zoom": "Zoom",

@@ -65,7 +65,11 @@ ProjectSession::ProjectSession(std::function<ProjectPracticeSettings()> practice
     numberedDraftTimer_->setSingleShot(true);
     connect(numberedDraftTimer_, &QTimer::timeout, this, [this] { saveNumberedDraft(); });
 }
-ProjectSession::~ProjectSession() = default;
+ProjectSession::~ProjectSession()
+{
+    // QUndoStack clears itself during destruction, after session state has started to expire.
+    disconnect(&history_.stack(), &QUndoStack::indexChanged, nullptr, nullptr);
+}
 
 Project ProjectSession::newNumberedProject(Score score, const AppSettings &settings)
 {
@@ -80,11 +84,11 @@ bool ProjectSession::open(const QString &path, bool hasDraft, const std::functio
                           const InstallProject &install)
 {
     auto candidate = loadProject(path);
-    const bool hadChanges = dirty_ || hasDraft;
+    const bool hadChanges = dirty() || hasDraft;
     if (!confirmDiscard())
         return false;
     // Save or Save As may have just replaced the file we validated.
-    if (hadChanges && !dirty_ && QFileInfo(path) == QFileInfo(projectPath_))
+    if (hadChanges && !dirty() && QFileInfo(path) == QFileInfo(projectPath_))
         candidate = loadProject(path);
     install(std::move(candidate));
     setPath(path);
@@ -125,7 +129,7 @@ void ProjectSession::replace(Project project, bool modified, const AppSettings &
         applyDefaults(project, settings);
     project_ = std::move(project);
     projectPath_.clear();
-    dirty_ = nonMaterialDirty_ = modified;
+    history_.reset(modified);
 }
 
 void ProjectSession::rebuildTimeline(const Score &playbackScore)
@@ -144,8 +148,7 @@ void ProjectSession::save(const QString &path)
     projectPath_ = QFileInfo(path).absoluteFilePath();
     staffRecoveryTimer_->stop();
     staffRecoveryPending_ = false;
-    nonMaterialDirty_ = false;
-    dirty_ = false;
+    history_.markSaved();
     if (clearNumberedDraft())
         Q_EMIT statusChanged("ui.status.saved", {path});
 }
@@ -154,7 +157,7 @@ void ProjectSession::markModified()
 {
     if (loading_)
         return;
-    dirty_ = nonMaterialDirty_ = true;
+    history_.markNonUndoable();
     Q_EMIT modified();
     scheduleNumberedDraft();
 }
@@ -169,7 +172,7 @@ void ProjectSession::scheduleNumberedDraft()
 {
     if (loading_ || !isNumberedDraft(project_))
         return;
-    if (!dirty_)
+    if (!dirty())
     {
         clearNumberedDraft();
         return;
@@ -180,7 +183,7 @@ void ProjectSession::scheduleNumberedDraft()
 void ProjectSession::saveNumberedDraft()
 {
     numberedDraftTimer_->stop();
-    if (!dirty_ || !isNumberedDraft(project_))
+    if (!dirty() || !isNumberedDraft(project_))
         return;
     writeNumberedDraft(project_);
     Q_EMIT numberedDraftFinished();

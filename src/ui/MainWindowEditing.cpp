@@ -32,7 +32,6 @@
 #include <QSpinBox>
 #include <QTextBoundaryFinder>
 #include <QTimer>
-#include <QUndoCommand>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -41,152 +40,33 @@
 
 namespace singlilt
 {
-namespace
+MaterialSelection MainWindow::materialSelection() const
 {
-class MaterialEdit final : public QUndoCommand
-{
-  public:
-    MaterialEdit(const QString &text, std::function<void()> undo, std::function<void()> redo)
-        : QUndoCommand(text), undo_(std::move(undo)), redo_(std::move(redo))
-    {
-    }
-    void undo() override
-    {
-        undo_();
-    }
-    void redo() override
-    {
-        // The material was already applied by the editor before push().
-        if (firstRedo_)
-            firstRedo_ = false;
-        else
-            redo_();
-    }
-
-  private:
-    std::function<void()> undo_, redo_;
-    bool firstRedo_ = true;
-};
-} // namespace
-
-MainWindow::MaterialState MainWindow::materialState() const
-{
-    MaterialState state{session_.project().score.notes,
-                        session_.project().score.repeats,
-                        session_.project().warnings,
-                        session_.project().audioSource ? session_.project().audioSource->lyricTimings
-                                                       : std::vector<AudioLyricTiming>{},
-                        selected_,
-                        loopStart_,
-                        loopEnd_,
-                        loopEditRevision_};
-    if (session_.project().staffPerformance)
-        state.staffProject = session_.project();
-    state.selectedStaffNote = selectedStaffNote_;
-    state.numberedComposition = session_.project().numberedComposition;
-    state.activeVoice = activeNumberedVoice_;
-    state.inputTick = numberedInputTick_;
-    return state;
+    return {selected_,  selectedStaffNote_, activeNumberedVoice_, numberedInputTick_,
+            loopStart_, loopEnd_,           loopEditRevision_};
 }
+
+MaterialState MainWindow::materialState() const
+{
+    return session_.history().snapshot(materialSelection());
+}
+
 void MainWindow::commitMaterialEdit(const MaterialState &before, const char *key, bool anchorOnly)
 {
-    if (session_.project().numberedComposition)
-        numberedVoice(*session_.project().numberedComposition, activeNumberedVoice_).notes =
-            session_.project().score.notes;
-    auto after = materialState();
-    if (before.numberedScore)
-        after.numberedScore = session_.project().score;
-    materialUndo_.push(new MaterialEdit(
-        trText(key),
-        [this, before, anchorOnly]
-        {
-            if (anchorOnly)
-                restoreStaffAnchorState(before);
-            else
-                restoreMaterialState(before);
-        },
-        [this, after, anchorOnly]
-        {
-            if (anchorOnly)
-                restoreStaffAnchorState(after);
-            else
-                restoreMaterialState(after);
-        }));
-    refreshProjectIdentity();
+    session_.history().commit(before, materialSelection(), trText(key), anchorOnly);
 }
-void MainWindow::restoreStaffAnchorState(const MaterialState &state)
+
+void MainWindow::restoreMaterialView(const MaterialState &state, bool anchorOnly)
 {
-    if (!state.staffProject || !state.staffProject->staffPerformance || !session_.project().staffPerformance ||
-        state.notes.size() != session_.project().score.notes.size() ||
-        state.staffProject->staffPerformance->notes.size() != session_.project().staffPerformance->notes.size())
+    if (anchorOnly)
     {
-        restoreMaterialState(state);
+        selectedStaffNote_ = state.selectedStaffNote;
+        refreshStaffAnchorView();
+        refreshProjectIdentity();
         return;
     }
-    // Anchor undo leaves later instrument, tempo and playback choices intact.
-    for (std::size_t index = 0; index < state.notes.size(); ++index)
-    {
-        session_.project().score.notes[index].source = state.notes[index].source;
-        session_.project().score.notes[index].hasImageAnchor = state.notes[index].hasImageAnchor;
-    }
-    for (std::size_t index = 0; index < session_.project().staffPerformance->notes.size(); ++index)
-    {
-        const auto &stored = state.staffProject->staffPerformance->notes[index];
-        session_.project().staffPerformance->notes[index].source = stored.source;
-        session_.project().staffPerformance->notes[index].hasImageAnchor = stored.hasImageAnchor;
-    }
-    for (const auto *key : {"manualImageAnchors", "staffVisualEdits"})
-        if (state.staffProject->processing.contains(key))
-            session_.project().processing.insert(key, state.staffProject->processing.value(key));
-        else
-            session_.project().processing.remove(key);
-    selectedStaffNote_ = state.selectedStaffNote;
-    refreshStaffAnchorView();
-    refreshProjectIdentity();
-}
-void MainWindow::restoreMaterialState(const MaterialState &state)
-{
-    if (accompanimentPanel_)
-        accompanimentPanel_->reject();
-    if (state.staffProject)
-    {
-        auto restored = *state.staffProject;
-        // A later instrument/tempo/mix choice is not part of the note correction.
-        restored.score.bpm = session_.project().score.bpm;
-        restored.practiceMix = session_.project().practiceMix;
-        restored.practiceSettings = session_.project().practiceSettings;
-        if (restored.staffPerformance && session_.project().staffPerformance)
-        {
-            restored.staffPerformance->primaryProgram = session_.project().staffPerformance->primaryProgram;
-            restored.staffPerformance->otherProgram = session_.project().staffPerformance->otherProgram;
-        }
-        for (const auto *key : {"tempoNeedsConfirmation", "tempoSource", "confirmedQuarterBpm"})
-            if (session_.project().processing.contains(key))
-                restored.processing.insert(key, session_.project().processing.value(key));
-            else
-                restored.processing.remove(key);
-        session_.project() = std::move(restored);
-    }
-    session_.project().numberedComposition = state.numberedComposition;
     numberedInputTick_ = state.inputTick;
     activeNumberedVoice_ = state.activeVoice;
-    if (state.numberedScore)
-    {
-        // Instrument and dynamics controls are independent of notation undo.
-        auto restored = *state.numberedScore;
-        restored.versePrograms = session_.project().score.versePrograms;
-        restored.baseVelocity = session_.project().score.baseVelocity;
-        restored.accentBeats = session_.project().score.accentBeats;
-        session_.project().score = std::move(restored);
-    }
-    else
-    {
-        session_.project().score.notes = state.notes;
-        session_.project().score.repeats = state.repeats;
-    }
-    session_.project().warnings = state.warnings;
-    if (session_.project().audioSource)
-        session_.project().audioSource->lyricTimings = state.lyricTimings;
     selected_ = state.selected;
     selectedStaffNote_ = state.selectedStaffNote;
     // Automatic clamping belongs to the material edit; later explicit loop edits do not.
@@ -205,13 +85,13 @@ void MainWindow::undoMaterialEdit()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    materialUndo_.undo();
+    session_.history().undo();
 }
 void MainWindow::redoMaterialEdit()
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    materialUndo_.redo();
+    session_.history().redo();
 }
 bool MainWindow::hasNoteDraft() const
 {
@@ -520,18 +400,18 @@ void MainWindow::nextUncertainNote()
 }
 void MainWindow::refreshProjectIdentity()
 {
-    session_.updateDirty(materialUndo_.isClean());
+    const auto &history = session_.history().stack();
     const QString name =
         session_.path().isEmpty() ? trText("ui.product.unsaved_project") : QFileInfo(session_.path()).fileName();
     if (workspaceHeader_)
         workspaceHeader_->setDocument(QString::fromStdString(session_.project().score.title), session_.path(),
-                                      session_.dirty());
+                                      session_.dirty(), history.cleanIndex() < 0);
     setWindowTitle(trText("ui.window.title").arg(QApplication::applicationVersion()) + " — " + name + "[*]");
     setWindowModified(session_.dirty());
     if (undoAction_)
-        undoAction_->setEnabled(materialUndo_.canUndo());
+        undoAction_->setEnabled(history.canUndo());
     if (redoAction_)
-        redoAction_->setEnabled(materialUndo_.canRedo());
+        redoAction_->setEnabled(history.canRedo());
 }
 void MainWindow::rememberProject(const QString &path)
 {
