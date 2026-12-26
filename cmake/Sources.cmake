@@ -62,6 +62,7 @@ set(APP_FILES
     src/diagnostics/NativeStaffProcessCheck.h src/diagnostics/NativeStaffProcessCheck.cpp
     src/settings/LegacyMigration.h src/settings/LegacyMigration.cpp
     src/application/ProjectSession.h src/application/ProjectSession.cpp
+    src/application/RecognitionCoordinator.h src/application/RecognitionCoordinator.cpp
     src/application/StaffAnchorCorrection.h src/application/StaffAnchorCorrection.cpp
     src/application/StaffNoteEditing.h src/application/StaffNoteEditing.cpp
     src/application/StaffPositionMapping.h src/application/StaffPositionMapping.cpp

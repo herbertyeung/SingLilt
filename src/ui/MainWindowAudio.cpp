@@ -94,29 +94,6 @@ std::int64_t sourceTickAtSeconds(const AudioSourceInfo &source, double seconds)
     return source.timings.back().endTick;
 }
 
-Project transcriptionProject(const AudioTranscriptionResult &result, const AudioTranscriptionOptions &options)
-{
-    Project project;
-    project.score = result.score;
-    project.image = renderNumberedScore(project.score);
-    project.warnings = result.warnings;
-    project.generatedNotation = true;
-    AudioSourceInfo source;
-    source.path = result.sourcePath.toStdString();
-    source.durationSeconds = result.sourceDurationSeconds;
-    source.selectedStartSeconds = result.selectedStartSeconds;
-    source.selectedEndSeconds = result.selectedEndSeconds;
-    source.timings = result.timings;
-    source.lyricTimings = result.lyricTimings;
-    source.timingFingerprint = audioTimingFingerprint(project.score);
-    source.vocalsPath = result.vocalsPath.toStdString();
-    source.instrumentalPath = result.instrumentalPath.toStdString();
-    source.separationModel = result.separationModel.toStdString();
-    source.vocalsSeparated = result.vocalsSeparated;
-    project.audioSource = std::move(source);
-    project.processing = audioProcessingMetadata(result, options);
-    return project;
-}
 } // namespace
 
 void MainWindow::createAudioControls(QVBoxLayout *layout)
@@ -196,26 +173,20 @@ void MainWindow::createAudioControls(QVBoxLayout *layout)
                     setStatusMessage(originalAudio_.errorString());
             });
     connect(audioPreviewButton_, &QPushButton::clicked, this, [this] { previewAudioResult(); });
-    connect(audioCancelButton_, &QPushButton::clicked, this, [this] { audioTask_.cancel(); });
+    connect(audioCancelButton_, &QPushButton::clicked, this, [this] { recognition_.audio().cancel(); });
     connect(audioDiscardButton_, &QPushButton::clicked, this, [this] { discardAudioResult(); });
-    audioTask_.stateChanged = [this]
-    {
-        if (audioTask_.state() != AudioTranscriptionTask::State::Ready)
-            audioCandidate_.reset();
-        refreshAudioTaskUi();
-        refreshCloudTaskUi();
-        if (audioTask_.state() == AudioTranscriptionTask::State::Ready ||
-            audioTask_.state() == AudioTranscriptionTask::State::Failed)
-            QApplication::alert(this, 3000);
-    };
-    audioTask_.progress = [this](int percentage, const QString &stage)
-    { audioTaskStatus_->setText(trText("ui.audio_import.progress").arg(percentage).arg(localizeMessage(stage))); };
+    connect(&recognition_, &RecognitionCoordinator::stateChanged, this, &MainWindow::refreshAudioTaskUi);
+    connect(&recognition_, &RecognitionCoordinator::audioProgress, this,
+            [this](int percentage, const QString &stage) {
+                audioTaskStatus_->setText(
+                    trText("ui.audio_import.progress").arg(percentage).arg(localizeMessage(stage)));
+            });
     refreshAudioTaskUi();
 }
 
 void MainWindow::openAudioImport(const QString &path)
 {
-    if (busy_ || audioLoading_ || audioTask_.isRunning() || audioTask_.result())
+    if (busy_ || audioLoading_ || recognition_.audio().isRunning() || recognition_.audio().result())
     {
         setStatus("ui.audio_import.finish_pending");
         return;
@@ -420,12 +391,11 @@ void MainWindow::populateAudioImportDialog(const QString &path, QDialog *dialog,
                     setStatusMessage(capabilityError);
                     return;
                 }
-                audioCandidate_.reset();
                 QSettings().setValue("audio/whisperModel", options.whisperModel);
-                if (audioTask_.start(path, options))
+                if (recognition_.audio().start(path, options))
                     dialog->close();
                 else
-                    setStatusMessage(audioTask_.errorString());
+                    setStatusMessage(recognition_.audio().errorString());
             });
     const auto importDialog = audioImportDialog_;
     connect(dialog, &QDialog::finished, this,
@@ -442,38 +412,38 @@ void MainWindow::refreshAudioTaskUi()
     if (!audioTaskStatus_)
         return;
     using State = AudioTranscriptionTask::State;
-    const auto state = audioTask_.state();
+    const auto state = recognition_.audio().state();
     if (auto *controls = findChild<QWidget *>("audioTaskControls"))
         controls->setVisible(state != State::Idle);
     audioPreviewButton_->setVisible(state == State::Ready);
     audioDiscardButton_->setVisible(state == State::Ready || state == State::Failed || state == State::Cancelled);
-    audioCancelButton_->setVisible(audioTask_.isRunning());
+    audioCancelButton_->setVisible(recognition_.audio().isRunning());
     audioCancelButton_->setEnabled(state == State::Running);
     const char *key = state == State::Running      ? "ui.audio_import.running"
                       : state == State::Cancelling ? "ui.audio_import.cancelling"
                       : state == State::Ready      ? "ui.audio_import.ready"
                       : state == State::Cancelled  ? "ui.audio_import.cancelled"
                                                    : "ui.audio_import.idle";
-    audioTaskStatus_->setText(state == State::Failed ? localizeMessage(audioTask_.errorString()) : trText(key));
+    audioTaskStatus_->setText(state == State::Failed ? localizeMessage(recognition_.audio().errorString())
+                                                     : trText(key));
 }
 
 void MainWindow::previewAudioResult()
 {
-    const auto *result = audioTask_.result();
+    const auto *result = recognition_.audio().result();
     if (!result || busy_ || audioLoading_)
         return;
     try
     {
-        if (!audioCandidate_)
-            audioCandidate_ = transcriptionProject(*result, audioTask_.options());
+        const auto &candidate =
+            recognition_.prepareAudioCandidate([](Score &score) { return renderNumberedScore(score); });
         if (audioPreview_)
         {
             audioPreview_->show();
             audioPreview_->raise();
             return;
         }
-        auto *preview =
-            new RecognitionPreviewDialog(*audioCandidate_, QFileInfo(result->sourcePath).fileName(), this);
+        auto *preview = new RecognitionPreviewDialog(candidate, QFileInfo(result->sourcePath).fileName(), this);
         preview->setAttribute(Qt::WA_DeleteOnClose);
         preview->setObjectName("audioRecognitionPreview");
         audioPreview_ = preview;
@@ -527,9 +497,9 @@ void MainWindow::previewAudioResult()
 
 void MainWindow::applyAudioResult()
 {
-    if (!audioCandidate_ || !audioTask_.result() || busy_ || audioLoading_)
+    if (!recognition_.audioCandidate() || !recognition_.audio().result() || busy_ || audioLoading_)
         return;
-    const Project candidate = *audioCandidate_;
+    const Project candidate = *recognition_.audioCandidate();
     QMessageBox confirm(
         QMessageBox::Question, trText("ui.audio_import.replace_title"),
         trText("ui.audio_import.replace_message").arg(QString::fromStdString(session_.project().score.title)),
@@ -538,7 +508,7 @@ void MainWindow::applyAudioResult()
     confirm.setDefaultButton(QMessageBox::No);
     if (confirm.exec() != QMessageBox::Yes || !confirmDiscard())
         return;
-    if (!audioTask_.result())
+    if (!recognition_.audio().result())
         return;
     try
     {
@@ -559,12 +529,11 @@ void MainWindow::applyAudioResult()
 
 void MainWindow::discardAudioResult()
 {
-    if (audioTask_.isRunning())
+    if (recognition_.audio().isRunning())
         return;
     if (audioPreview_)
         audioPreview_->close();
-    audioCandidate_.reset();
-    audioTask_.discard();
+    recognition_.audio().discard();
 }
 
 bool MainWindow::originalAudioMode() const

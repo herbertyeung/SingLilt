@@ -66,7 +66,7 @@ void MainWindow::restoreProjectPractice()
 }
 void MainWindow::newProject()
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     NewScoreDialog dialog(this);
     if (dialog.exec() != QDialog::Accepted || !confirmDiscard())
@@ -173,7 +173,7 @@ bool MainWindow::importPianoTake(Score score, NumberedComposition composition)
 
 void MainWindow::save(bool saveAs)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !resolveNoteDraft())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning() || !resolveNoteDraft())
         return;
     QString path = saveAs ? QString() : session_.path();
     if (path.isEmpty())
@@ -197,7 +197,7 @@ void MainWindow::save(bool saveAs)
 
 void MainWindow::recoverNumberedDraft()
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {

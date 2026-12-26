@@ -355,31 +355,20 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
     const QString gmPath = settings_.gmSoundFontPath;
     if (!gmPath.isEmpty() && !player_.setGmSoundFontPath(gmPath))
         setStatusMessage(player_.errorString());
-    cloudTask_.stateChanged = [this]
-    {
-        refreshCloudTaskUi();
-        if (cloudTask_.state() == CloudRecognitionTask::State::Ready ||
-            cloudTask_.state() == CloudRecognitionTask::State::Failed)
-            QApplication::alert(this, 3000);
-    };
+    connect(&recognition_, &RecognitionCoordinator::stateChanged, this, &MainWindow::refreshCloudTaskUi);
+    connect(&recognition_, &RecognitionCoordinator::attentionRequested, this,
+            [this] { QApplication::alert(this, 3000); });
+    connect(&recognition_, &RecognitionCoordinator::staffReady, this,
+            [this]
+            {
+                if (localStaffPreview_ && localStaffPreview_->property("rawLocalStaffPreview").toBool())
+                {
+                    localStaffPreview_->close();
+                    previewLocalStaffResult();
+                }
+            });
     refreshCloudTaskUi();
     audioSource_->setCurrentIndex(settings_.audioBackend == 1 ? 1 : 0);
-    localStaffTask_.stateChanged = [this]
-    {
-        refreshCloudTaskUi();
-        using State = LocalStaffRecognitionTask::State;
-        if (localStaffTask_.state() == State::Ready)
-        {
-            if (localStaffPreview_ && localStaffPreview_->property("rawLocalStaffPreview").toBool())
-            {
-                localStaffPreview_->close();
-                previewLocalStaffResult();
-            }
-            QApplication::alert(this, 3000);
-        }
-        else if (localStaffTask_.state() == State::Failed)
-            QApplication::alert(this, 3000);
-    };
     QObject::connect(&audioWatcher_, &QFutureWatcher<bool>::finished, this,
                      [this]
                      {
@@ -425,11 +414,7 @@ MainWindow::MainWindow(LanguageManager &languageManager, ThemeManager &themes, Q
                                                          RecognitionNotation::Numbered, true);
                                  return;
                              }
-                             Project candidate{result.score, std::move(image), result.warnings};
-                             candidate.staffPerformance = result.staffPerformance;
-                             if (candidate.staffPerformance)
-                                 candidate.practiceMix.accompanimentEnabled =
-                                     candidate.staffPerformance->staffCount > 1;
+                             auto candidate = recognitionProject(result, std::move(image));
                              if (!confirmDiscard())
                                  return;
                              setProject(std::move(candidate), true);
@@ -496,17 +481,12 @@ MainWindow::~MainWindow()
     session_.flushStaffRecovery();
     if (classroom_)
         delete classroom_.data();
-    audioTask_.stateChanged = {};
-    audioTask_.progress = {};
-    audioTask_.cancel();
+    recognition_.disconnect(this);
+    recognition_.cancelAll();
     restorePendingOriginalSource_ = {};
     originalAudio_.close();
     if (accompanimentPanel_)
         accompanimentPanel_->reject();
-    cloudTask_.stateChanged = {};
-    cloudTask_.cancel();
-    localStaffTask_.stateChanged = {};
-    localStaffTask_.cancel();
     audioWatcher_.waitForFinished();
     player_.stop();
     watcher_.waitForFinished();
@@ -1140,7 +1120,7 @@ void MainWindow::openFile(const QString &path)
         openAudioImport(path);
         return;
     }
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {
@@ -1204,9 +1184,7 @@ void MainWindow::configureCloud()
 }
 void MainWindow::startCloudRecognition()
 {
-    if (busy_ || audioLoading_ || cloudTask_.isRunning() ||
-        cloudTask_.state() == CloudRecognitionTask::State::Ready || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready)
+    if (busy_ || audioLoading_ || recognition_.cloudPending() || recognition_.staffPending())
         return;
     if (session_.project().staffPages.size() > 1)
     {
@@ -1241,7 +1219,7 @@ void MainWindow::editRepeats()
         setStatus("ui.staff.guide_only");
         return;
     }
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || !resolveNoteDraft())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning() || !resolveNoteDraft())
         return;
     QDialog d(this);
     bindText(&d, "ui.dialog.repeat_title", "windowTitle");
@@ -1339,7 +1317,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
         e->ignore();
         return;
     }
-    if (audioTask_.isRunning())
+    if (recognition_.audio().isRunning())
     {
         QMessageBox confirmation(QMessageBox::Question, trText("ui.audio_import.exit_title"),
                                  trText("ui.audio_import.exit_running"), QMessageBox::Yes | QMessageBox::No, this);
@@ -1351,10 +1329,10 @@ void MainWindow::closeEvent(QCloseEvent *e)
             return;
         }
     }
-    if (cloudTask_.isRunning())
+    if (recognition_.cloud().isRunning())
     {
         QMessageBox confirmation(QMessageBox::Question, trText("ui.cloud.exit_title"),
-                                 trText("ui.cloud.exit_running").arg(cloudTask_.sourceLabel()),
+                                 trText("ui.cloud.exit_running").arg(recognition_.cloud().sourceLabel()),
                                  QMessageBox::Yes | QMessageBox::No, this);
         confirmation.setObjectName("cloudExitConfirmation");
         confirmation.setTextFormat(Qt::PlainText);
@@ -1367,10 +1345,10 @@ void MainWindow::closeEvent(QCloseEvent *e)
             return;
         }
     }
-    if (localStaffTask_.isRunning())
+    if (recognition_.staff().isRunning())
     {
         QMessageBox confirmation(QMessageBox::Question, trText("ui.local_staff.exit_title"),
-                                 trText("ui.local_staff.exit_running").arg(localStaffTask_.sourceLabel()),
+                                 trText("ui.local_staff.exit_running").arg(recognition_.staff().sourceLabel()),
                                  QMessageBox::Yes | QMessageBox::No, this);
         confirmation.setObjectName("localStaffExitConfirmation");
         confirmation.setDefaultButton(QMessageBox::No);
@@ -1395,9 +1373,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
         }
         if (session_.numberedDraftPending())
             session_.saveNumberedDraft();
-        cloudTask_.cancel();
-        localStaffTask_.cancel();
-        audioTask_.cancel();
+        recognition_.cancelAll();
         restorePendingOriginalSource_ = {};
         originalAudio_.close();
         player_.stop();

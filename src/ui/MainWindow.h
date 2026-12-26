@@ -6,13 +6,10 @@
 #pragma once
 #include "NotationRenderer.h"
 #include "application/ProjectSession.h"
+#include "application/RecognitionCoordinator.h"
 #include "audio/OriginalAudioPlayer.h"
 #include "audio/PlaybackEngine.h"
 #include "domain/AccompanimentTimeline.h"
-#include "recognition/AudioTranscriptionTask.h"
-#include "recognition/CloudRecognitionTask.h"
-#include "recognition/CloudRecognizer.h"
-#include "recognition/LocalStaffRecognitionTask.h"
 #include "settings/AppSettings.h"
 #include <QFutureWatcher>
 #include <QMainWindow>
@@ -79,7 +76,7 @@ class MainWindow : public QMainWindow
     bool startLocalStaffRecognition(QImage image, QString path, LocalStaffRecognitionOptions options = {});
     LocalStaffRecognitionTask &localStaffRecognitionTask()
     {
-        return localStaffTask_;
+        return recognition_.staff();
     }
     void setNotationStyle(NotationStyle style);
     void setProject(Project project, bool modified = false,
@@ -106,11 +103,11 @@ class MainWindow : public QMainWindow
     }
     bool isRecognizing() const
     {
-        return busy_ || cloudTask_.isRunning() || localStaffTask_.isRunning() || audioTask_.isRunning();
+        return busy_ || recognition_.isRunning();
     }
     CloudRecognitionTask &cloudRecognitionTask()
     {
-        return cloudTask_;
+        return recognition_.cloud();
     }
     bool isAudioLoading() const
     {
@@ -118,7 +115,7 @@ class MainWindow : public QMainWindow
     }
     AudioTranscriptionTask &audioTranscriptionTask()
     {
-        return audioTask_;
+        return recognition_.audio();
     }
     OriginalAudioPlayer &originalAudioPlayer()
     {
@@ -324,14 +321,11 @@ class MainWindow : public QMainWindow
     ProjectSession session_;
     PlaybackEngine player_;
     OriginalAudioPlayer originalAudio_;
-    AudioTranscriptionTask audioTask_;
-    std::optional<Project> audioCandidate_;
+    RecognitionCoordinator recognition_;
     QPointer<RecognitionPreviewDialog> audioPreview_;
     QPointer<QDialog> audioImportDialog_;
     VisionConfig vision_;
     AppSettings settings_;
-    CloudRecognitionTask cloudTask_;
-    LocalStaffRecognitionTask localStaffTask_;
     QPointer<RecognitionPreviewDialog> localStaffPreview_;
     QWidget *localStaffBanner_ = nullptr;
     QLabel *localStaffStatus_ = nullptr;

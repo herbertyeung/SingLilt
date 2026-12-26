@@ -19,7 +19,7 @@ namespace singlilt
 {
 void MainWindow::openPracticeExample(bool imageOnly)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {

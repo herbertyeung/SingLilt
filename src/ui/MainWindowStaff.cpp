@@ -296,10 +296,13 @@ bool MainWindow::canEditOriginalStaff(bool allowDraft) const
     return correctionMode_ && session_.project().staffImagePlayback && session_.project().staffPerformance &&
            session_.project().processing.value("local").toBool() && !busy_ && !audioLoading_ &&
            !notePreviewLoading_ && !classroom_ && (allowDraft || !hasNoteDraft()) &&
-           !localStaffTask_.isRunning() && localStaffTask_.state() != LocalStaffRecognitionTask::State::Ready &&
-           !cloudTask_.isRunning() && cloudTask_.state() != CloudRecognitionTask::State::Ready &&
-           !audioTask_.isRunning() && audioTask_.state() != AudioTranscriptionTask::State::Ready &&
-           !player_.isPlaying() && !originalAudio_.isPlaying();
+           !recognition_.staff().isRunning() &&
+           recognition_.staff().state() != LocalStaffRecognitionTask::State::Ready &&
+           !recognition_.cloud().isRunning() &&
+           recognition_.cloud().state() != CloudRecognitionTask::State::Ready &&
+           !recognition_.audio().isRunning() &&
+           recognition_.audio().state() != AudioTranscriptionTask::State::Ready && !player_.isPlaying() &&
+           !originalAudio_.isPlaying();
 }
 
 void MainWindow::addStaffNoteAt(QPointF position, std::optional<int> sameBeatReference)
@@ -764,8 +767,7 @@ void MainWindow::moveStaffAnchor(int index, const SourceRect &anchor)
 void MainWindow::openStaffCorrection()
 {
     if (!session_.project().staffPerformance || !session_.project().processing.value("local").toBool() || busy_ ||
-        audioLoading_ || notePreviewLoading_ || classroom_ || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+        audioLoading_ || notePreviewLoading_ || classroom_ || recognition_.staffPending() || !resolveNoteDraft())
         return;
     player_.pause();
     try
@@ -991,7 +993,7 @@ void MainWindow::setNotationStyle(NotationStyle style)
 
 void MainWindow::importMusicXml(const QString &path, int trackIndex)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
         return;
     try
     {
@@ -1080,8 +1082,8 @@ void MainWindow::importMusicXml(const QString &path, int trackIndex)
 
 void MainWindow::importStaffImage(const QString &path)
 {
-    if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning() || cloudTask_.isRunning() ||
-        cloudTask_.state() == CloudRecognitionTask::State::Ready || !resolveNoteDraft())
+    if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning() ||
+        recognition_.cloudPending() || !resolveNoteDraft())
         return;
     QImageReader reader(path);
     reader.setAutoTransform(true);

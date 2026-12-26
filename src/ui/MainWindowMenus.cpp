@@ -76,7 +76,7 @@ void MainWindow::createMenus()
     action(file, "ui.workspace.open", "menuOpenProject", MenuIcon::OpenProject,
            [this]
            {
-               if (busy_ || audioLoading_ || notePreviewLoading_ || audioTask_.isRunning())
+               if (busy_ || audioLoading_ || notePreviewLoading_ || recognition_.audio().isRunning())
                    return;
                const auto path = chooseFile(false);
                if (!path.isEmpty())

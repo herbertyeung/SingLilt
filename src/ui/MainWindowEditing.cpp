@@ -586,7 +586,7 @@ void MainWindow::refreshRecentProjects()
 void MainWindow::editLyrics()
 {
     if (session_.project().score.notes.empty() || busy_ || audioLoading_ || notePreviewLoading_ ||
-        audioTask_.isRunning() || !resolveNoteDraft())
+        recognition_.audio().isRunning() || !resolveNoteDraft())
         return;
     if (session_.project().numberedComposition)
     {

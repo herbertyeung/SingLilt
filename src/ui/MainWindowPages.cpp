@@ -24,8 +24,8 @@ namespace singlilt
 {
 void MainWindow::importStaffImages(const QStringList &paths)
 {
-    if (paths.isEmpty() || busy_ || audioLoading_ || notePreviewLoading_ || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+    if (paths.isEmpty() || busy_ || audioLoading_ || notePreviewLoading_ || recognition_.staffPending() ||
+        !resolveNoteDraft())
         return;
     try
     {
@@ -75,16 +75,12 @@ bool MainWindow::startLocalStaffRecognitionPages(std::vector<StaffPageInput> pag
                                                  LocalStaffRecognitionOptions options)
 {
     if (pages.empty() || pages.size() > 32 || busy_ || audioLoading_ || notePreviewLoading_ ||
-        audioTask_.isRunning() || cloudTask_.isRunning() ||
-        cloudTask_.state() == CloudRecognitionTask::State::Ready || localStaffTask_.isRunning() ||
-        localStaffTask_.state() == LocalStaffRecognitionTask::State::Ready || !resolveNoteDraft())
+        !recognition_.canStartStaff() || !resolveNoteDraft())
         return false;
     if (localStaffPreview_)
         localStaffPreview_->close();
-    if (localStaffTask_.state() != LocalStaffRecognitionTask::State::Idle)
-        localStaffTask_.discard();
     options.inferenceBackend = settings_.inferenceBackend;
-    if (!localStaffTask_.startPages(std::move(pages), std::move(label), std::move(options)))
+    if (!recognition_.startStaffPages(std::move(pages), std::move(label), std::move(options)))
         return false;
     previewLocalStaffResult();
     setStatus("ui.pages.started");
