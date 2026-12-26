@@ -130,7 +130,7 @@ bool rejects(const std::function<void()> &operation)
     return false;
 }
 
-bool waitUntil(const std::function<bool()> &ready)
+bool waitUntil(const std::function<bool()> &ready, int timeoutMs = 3000)
 {
     QElapsedTimer elapsed;
     elapsed.start();
@@ -140,7 +140,7 @@ bool waitUntil(const std::function<bool()> &ready)
         if (ready())
             return true;
         QThread::msleep(5);
-    } while (elapsed.elapsed() < 3000);
+    } while (elapsed.elapsed() < timeoutMs);
     return ready();
 }
 
@@ -505,10 +505,14 @@ void runStaffAnchorCorrectionCheck(MainWindow &window, const QCommandLineParser 
                 artifacts.append(screenshot);
                 check("Production playback selects the platform backend explicitly",
                       window.player().setAudioBackend(diagnosticAudioBackend()));
+                check("Playback is available after anchor correction", play->isEnabled());
                 play->click();
+                // Allow the same cold audio initialization time as the workspace diagnostic.
+                check("Corrected score finishes loading the audio backend",
+                      waitUntil([&] { return !window.isAudioLoading(); }, 10000));
+                check("Corrected score starts playback", window.player().isPlaying());
                 check("Playing the corrected score stays in the editor",
-                      waitUntil([&] { return !window.isAudioLoading() && window.player().isPlaying(); }) &&
-                          correctionMode->isChecked() && !practiceMode->isChecked() && enterPractice->isEnabled());
+                      correctionMode->isChecked() && !practiceMode->isChecked() && enterPractice->isEnabled());
                 enterPractice->trigger();
                 check("The practice menu switches modes without interrupting playback",
                       window.player().isPlaying() && practiceMode->isChecked() && !correctionMode->isChecked() &&
