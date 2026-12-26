@@ -719,6 +719,12 @@ void MainWindow::createScorePane(QVBoxLayout *layout)
             deleteStaffNote(selectedStaffNote_);
     };
     staffNoteEditor_->draftChanged = [this] { refreshStaffAnchorEditing(); };
+    auto *review = button("ui.product.next_pending", inspectorLayout);
+    review->setObjectName("inspectorNextUncertain");
+    connect(review, &QPushButton::clicked, this, [this] { nextUncertainNote(); });
+    auto *batch = button("ui.batch.title", inspectorLayout);
+    batch->setObjectName("batchEditNotes");
+    connect(batch, &QPushButton::clicked, this, [this] { batchEditNotes(); });
     inspectorLayout->addWidget(noteInspectorStack_);
     inspectorScroll_ = inspectorHost;
     body->addWidget(inspectorHost);
@@ -826,7 +832,7 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     time_->setObjectName("playbackTime");
     transport->addWidget(time_);
     layout->addLayout(transport);
-    QObject::connect(position_, &QSlider::sliderReleased, this, [this] { seekPracticeTick(position_->value()); });
+    QObject::connect(position_, &QSlider::sliderReleased, this, &MainWindow::seekFromSlider);
 
     QObject::connect(play_, &QPushButton::clicked, this, [this] { togglePlayback(); });
     QObject::connect(stop, &QPushButton::clicked, this,

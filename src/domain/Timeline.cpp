@@ -361,7 +361,7 @@ Timeline buildTimeline(const Score &score, int transpose)
             error(timeline, "messages.domain.duration_range", index);
         if (note.accidental < -2 || note.accidental > 2)
             error(timeline, "messages.domain.accidental_range", index);
-        if (!std::isfinite(note.confidence) || note.confidence < 0.0 || note.confidence > 1.0)
+        if (note.confidence && !(*note.confidence >= 0 && *note.confidence <= 1))
             error(timeline, "messages.domain.confidence_range", index);
         if (!validSourceRect(note.source))
             error(timeline, "messages.domain.rectangle_range", index);

@@ -130,6 +130,11 @@ QJsonObject staffPerformanceToJson(const StaffPerformance &performance)
             {"hasImageAnchor", note.hasImageAnchor},
             {"unresolvedSoundTie", note.unresolvedSoundTie},
             {"bbox", QJsonArray{note.source.x, note.source.y, note.source.width, note.source.height}}};
+        if (note.confidence)
+        {
+            requireStaff(*note.confidence >= 0 && *note.confidence <= 1);
+            object.insert("confidence", *note.confidence);
+        }
         if (note.staffSpelling)
             object.insert("staffSpelling", QJsonObject{{"step", QString(QChar(note.staffSpelling->step))},
                                                        {"alter", note.staffSpelling->alter},
@@ -202,6 +207,11 @@ StaffPerformance staffPerformanceFromJson(const QJsonObject &json, const Score &
         note.voice = object.value("voice").toString().toStdString();
         note.velocity = int(staffInteger(object, "velocity", 88));
         note.sourceNoteIndex = int(staffInteger(object, "sourceNoteIndex", -1));
+        if (object.contains("confidence"))
+        {
+            note.confidence = object.value("confidence").toDouble(-1);
+            requireStaff(*note.confidence >= 0 && *note.confidence <= 1);
+        }
         note.tieStart = staffBoolean(object, "tieStart");
         note.tieStop = staffBoolean(object, "tieStop");
         note.pageIndex = int(staffInteger(object, "pageIndex", 0));
@@ -235,6 +245,9 @@ StaffPerformance staffPerformanceFromJson(const QJsonObject &json, const Score &
             note.midiPitch <= 127 && note.staff >= 1 && note.staff <= result.staffCount && !note.voice.empty() &&
             note.voice.size() <= 256 && note.velocity >= 1 && note.velocity <= 127 && note.sourceNoteIndex >= -1 &&
             note.sourceNoteIndex < int(score.notes.size()) && note.pageIndex >= 0 && note.pageIndex <= 31);
+        // Earlier projects saved recognition scores only on the linked guide.
+        if (!note.confidence && note.sourceNoteIndex >= 0)
+            note.confidence = score.notes[std::size_t(note.sourceNoteIndex)].confidence;
         const auto box = object.value("bbox").toArray();
         requireStaff(box.size() == 4);
         for (const auto &coordinate : box)

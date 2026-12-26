@@ -155,6 +155,7 @@ class MainWindow : public QMainWindow
     void redoMaterialEdit();
 
     AccompanimentPlan activeAccompanimentPlan() const;
+    void seekFromSlider();
     void seekPracticeTick(std::int64_t tick);
     void togglePlayback();
     void updatePlayback();
@@ -330,6 +331,8 @@ class MainWindow : public QMainWindow
     void insertNote(QPointF position);
     void refreshReviewStatus();
     void nextUncertainNote();
+    void batchEditNotes();
+    void batchEditStaff(int first, int last, bool wholeVoice, int semitones, int scale);
     void refreshProjectIdentity();
     void refreshSourceControls();
     void rememberProject(const QString &path);

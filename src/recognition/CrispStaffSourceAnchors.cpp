@@ -513,6 +513,7 @@ void alignUnique(const std::vector<ExpectedGroup> &expected, const std::vector<H
             if (note.pageIndex != page)
                 continue;
             note.source = actual[matched].heads[head].bounds;
+            note.confidence = actual[matched].heads[head].confidence;
             note.hasImageAnchor = true;
             coveredSystems[static_cast<std::size_t>(actual[matched].heads[head].system * performance.staffCount +
                                                     note.staff - 1)] = true;
@@ -525,11 +526,13 @@ void clearAnchors(Score &score, StaffPerformance &performance)
 {
     for (auto &note : score.notes)
     {
+        note.confidence = 0.0;
         note.source = {};
         note.hasImageAnchor = false;
     }
     for (auto &note : performance.notes)
     {
+        note.confidence = 0.0;
         note.source = {};
         note.hasImageAnchor = false;
     }
@@ -565,6 +568,7 @@ void mapGuide(Score &score, const StaffPerformance &performance, const std::atom
                 pitches[index] != full.midiPitch || score.notes[index].pageIndex != full.pageIndex)
                 continue;
             ++counts[index];
+            score.notes[index].confidence = full.confidence;
             score.notes[index].source = full.source;
             score.notes[index].hasImageAnchor = true;
         }
@@ -572,13 +576,14 @@ void mapGuide(Score &score, const StaffPerformance &performance, const std::atom
     for (std::size_t index = 0; index < counts.size(); ++index)
         if (counts[index] > 1)
         {
+            score.notes[index].confidence = 0.0;
             score.notes[index].source = {};
             score.notes[index].hasImageAnchor = false;
         }
 }
 } // namespace
 
-std::vector<StaffImageLines> crispStaffImageLines(const QImage &image, int staffCount)
+static std::vector<StaffImageLines> detectStaffImageLines(const QImage &image, int staffCount)
 {
     std::vector<StaffImageLines> lines;
     if (staffCount < 1 || staffCount > 2)
@@ -616,6 +621,21 @@ std::vector<StaffImageLines> crispStaffImageLines(const QImage &image, int staff
         return {};
     }
     return lines;
+}
+
+std::vector<StaffImageLines> crispStaffImageLines(const QImage &image, int staffCount)
+{
+    // Pitch and overlay updates in a batch repeatedly use the same unchanged page.
+    struct PageLines
+    {
+        qint64 imageKey = 0;
+        int staffCount = 0;
+        std::vector<StaffImageLines> lines;
+    };
+    static thread_local PageLines cached;
+    if (cached.imageKey != image.cacheKey() || cached.staffCount != staffCount)
+        cached = {image.cacheKey(), staffCount, detectStaffImageLines(image, staffCount)};
+    return cached.lines;
 }
 
 std::vector<QRect> crispStaffSystemRegions(const QImage &image)

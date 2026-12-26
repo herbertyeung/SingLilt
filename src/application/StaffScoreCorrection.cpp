@@ -65,6 +65,8 @@ Note guideNote(const StaffPerformanceNote *event, const Score &oldScore, std::in
         note.staffSpelling.reset();
         return note;
     }
+    if (event->confidence)
+        note.confidence = event->confidence;
     const int pitch = event->midiPitch + pitchShift;
     const int relative = pitch - 60 - oldScore.tonic;
     note.octave = int(std::floor(relative / 12.0));

@@ -3,16 +3,17 @@
 // Author: Herbert Yeung
 // SPDX-License-Identifier: MIT
 
-#include "SingingTests.h"
 #include "NumberedPerformanceTests.h"
+#include "SingingTests.h"
+#include "application/NumberedCompositionEditing.h"
+#include "application/PianoTranscription.h"
 #include "audio/OutputLevel.h"
 #include "domain/Accompaniment.h"
 #include "domain/AccompanimentTimeline.h"
-#include "domain/Score.h"
-#include "domain/NumberedEditing.h"
 #include "domain/NumberedComposition.h"
-#include "application/NumberedCompositionEditing.h"
-#include "application/PianoTranscription.h"
+#include "domain/NumberedEditing.h"
+#include "domain/Score.h"
+#include "domain/SingingAssessment.h"
 #include "domain/Timeline.h"
 
 #include <algorithm>
@@ -905,6 +906,93 @@ void repeatsAndEndings()
     check(!buildTimeline(score).valid(), "First ending must lie inside repeat interval");
 }
 
+void numberedRangeEdits()
+{
+    using namespace singlilt;
+    Score score;
+    score.notes = {note(7), note(0), note(1), note(4)};
+    score.notes.front().keyOverride = 2;
+    score.notes.front().confidence = 0.2;
+    const auto shifted = editedNumberedRange(score, 0, 3, 1, -1);
+    check(shifted.notes[0].degree == 1 && shifted.notes[0].octave == 1 && shifted.notes[0].keyOverride == 2 &&
+              shifted.notes[0].confidence == 1.0 && shifted.notes[1].degree == 0 &&
+              shifted.notes[1].durationTicks == 240 && midiPitch(shifted.notes[2], 2) == 63 &&
+              shifted.notes[3] == score.notes[3],
+          "Semitone carry, rests, key and range boundaries");
+    const auto voice = editedNumberedRange(shifted, 0, shifted.notes.size(), -12, 1);
+    check(voice.notes[0].octave == 0 && voice.notes[3].octave == -1 && voice.notes[3].durationTicks == 960,
+          "A whole voice can move an octave and double in duration");
+    score.notes.back().durationTicks = 1;
+    bool rejected = false;
+    try
+    {
+        editedNumberedRange(score, 0, score.notes.size(), 1, -1);
+    }
+    catch (const std::invalid_argument &)
+    {
+        rejected = true;
+    }
+    check(rejected && score.notes.front().degree == 7 && score.notes.front().confidence == 0.2,
+          "Invalid final duration leaves the entire source untouched");
+}
+
+void repeatOccurrences()
+{
+    using namespace singlilt;
+    Score score;
+    score.notes = {note(1), note(2, 240), note(3, 240), note(4), note(5), note(6)};
+    score.repeats = {{0, 3, 3}, {3, 5, 2, 4}};
+    const auto timeline = buildTimeline(score);
+    check(timeline.valid(), "Independent repeats with a first ending");
+    std::vector<int> counts(score.notes.size());
+    for (const auto &event : timeline.events)
+        ++counts.at(event.sourceNoteIndex);
+    check(counts == std::vector<int>{3, 3, 3, 2, 1, 1}, "Each written note has the expected occurrence count");
+    check(timeline.durationTicks == 4800, "The first ending contributes exactly one quarter");
+}
+
+void alignedVoiceChord()
+{
+    using namespace singlilt;
+    Score score;
+    score.editorMinimumBars = 1;
+    score.notes = {note(0), note(1)};
+    NumberedComposition parts{{{1, "Root", score.notes},
+                               {2, "Third", {note(0, 240), note(0, 240), note(3, 240)}},
+                               {3, "Fifth", {note(0), note(5, 960)}}},
+                              4};
+    const auto plan = compositionPlaybackPlan(score, parts);
+    check(plan.valid() && plan.events.size() == 3 && plan.durationTicks == 1440, "Three independent gates");
+    for (const auto [pitch, ticks] : {std::pair{60, 480}, {64, 240}, {67, 960}})
+        check(std::ranges::count_if(plan.events,
+                                    [=](const auto &event) {
+                                        return event.startTick == 480 && event.midiPitch == pitch &&
+                                               event.durationTicks == ticks;
+                                    }) == 1,
+              "Split rests and sustained voices share the same chord onset");
+}
+
+void transposedSpeedBounds()
+{
+    using namespace singlilt;
+    Score score;
+    score.bpm = 120;
+    score.notes = {note(1, 1), note(0, 479), note(7, MaximumNoteDurationTicks)};
+    for (const double speed : {0.25, 2.0})
+    {
+        const auto timeline = buildTimeline(score, -12);
+        const auto tones = expectedSingingTones(timeline, speed);
+        check(tones.size() == 2 && tones.front().midiPitch == 48 && tones.back().midiPitch == 59,
+              "Speed preserves transposed pitches and rests");
+        near(tones.front().endSeconds, 1.0 / (960 * speed), "A one-tick note remains audible");
+        near(tones.back().startSeconds, 0.5 / speed, "The rest scales with the notes");
+        near(tones.back().endSeconds, (480 + MaximumNoteDurationTicks) / (960 * speed),
+             "Maximum duration has an exact exclusive end");
+        check(!timeline.eventIndexAtTick(timeline.tickAtSeconds(tones.back().endSeconds * speed)),
+              "The final boundary is outside playback");
+    }
+}
+
 void ties()
 {
     using namespace singlilt;
@@ -1735,6 +1823,10 @@ int main()
         {"pitch and transposition", pitchAndTransposition},
         {"durations and compound meter", durationsAndMeter},
         {"repeats and endings", repeatsAndEndings},
+        {"numbered range edits", numberedRangeEdits},
+        {"repeat occurrences", repeatOccurrences},
+        {"aligned voice chord", alignedVoiceChord},
+        {"transposed speed bounds", transposedSpeedBounds},
         {"ties", ties},
         {"validation", validation},
         {"numbered editor structure", numberedEditing},

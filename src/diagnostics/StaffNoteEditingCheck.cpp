@@ -317,6 +317,37 @@ QJsonObject checkStaffNoteEditing()
             tiedNotes.push_back(note);
         }
         const auto tied = correctedStaffProject(original, std::move(tiedNotes), original.score.writtenMeasures);
+        const auto &originalTies = tied.staffPerformance->notes;
+        auto batch = originalTies;
+        for (auto &note : batch)
+            note.midiPitch += 1;
+        markBrokenStaffTies(originalTies, batch);
+        const auto start = std::size_t(noteIndex(tied, 60, 0));
+        const auto middle = std::size_t(noteIndex(tied, 60, 480));
+        const auto end = std::size_t(noteIndex(tied, 60, 960));
+        check("Whole voice transposition preserves contiguous ties", !batch[start].unresolvedSoundTie);
+        batch[middle].midiPitch -= 1;
+        markBrokenStaffTies(originalTies, batch);
+        check("Partial transposition marks only the broken chain",
+              batch[start].unresolvedSoundTie && batch[middle].unresolvedSoundTie &&
+                  batch[end].unresolvedSoundTie &&
+                  !batch[std::size_t(noteIndex(tied, 60, 1920))].unresolvedSoundTie);
+        batch = originalTies;
+        batch[start].durationTicks /= 2;
+        markBrokenStaffTies(originalTies, batch);
+        check("A shortened segment marks the disconnected tie", batch[end].unresolvedSoundTie);
+        // At tick 960 the direct tie was queued at 240, before the continuation at 480.
+        std::vector<StaffPerformanceNote> unisons{originalTies[start], originalTies[start], originalTies[middle],
+                                                  originalTies[end], originalTies[end]};
+        unisons[1].startTick = 240;
+        unisons[1].durationTicks = 720;
+        unisons[4].durationTicks = 240;
+        auto shortened = unisons;
+        shortened[0].durationTicks /= 2;
+        markBrokenStaffTies(unisons, shortened);
+        check("Converging unison ties use playback order for the two stops",
+              !shortened[1].unresolvedSoundTie && !shortened[3].unresolvedSoundTie &&
+                  shortened[4].unresolvedSoundTie);
         const auto tiedBefore = projectToJson(tied);
         const auto removedTie = deletedStaffNote(tied, noteIndex(tied, 60, 480));
         const auto &first = removedTie.staffPerformance->notes[std::size_t(noteIndex(removedTie, 60, 0))];

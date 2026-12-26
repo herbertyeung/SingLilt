@@ -59,6 +59,11 @@ struct KeyChange
     bool operator==(const KeyChange &) const = default;
 };
 
+inline bool needsReview(std::optional<double> confidence)
+{
+    return confidence.value_or(1.0) < NumberedReviewThreshold;
+}
+
 struct Note
 {
     int id = 0;
@@ -70,7 +75,7 @@ struct Note
     int measure = 0;
     int line = 0;
     std::string lyric;
-    double confidence = 1.0;
+    std::optional<double> confidence;
     int keyOverride = -1; // -1 retains the previous key; 0..11 changes tonic.
     bool tieToNext = false;
     // Explicit verse slots are authoritative, including empty A/B entries.

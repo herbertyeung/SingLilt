@@ -471,8 +471,6 @@ LocalStaffRecognitionResult recognizeCrispStaffPages(const std::vector<StaffPage
         candidate.score = *converted.selectedMelody.score;
         candidate.score.title = QFileInfo(pages.front().label).completeBaseName().toStdString();
         candidate.score.imagePath = QFileInfo(pages.front().label).fileName().toStdString();
-        for (auto &note : candidate.score.notes)
-            note.confidence = 0.5;
         candidate.staffPerformance = converted.performance;
         candidate.notationStyle = NotationStyle::Staff;
         candidate.staffImagePlayback = true;
@@ -508,6 +506,7 @@ LocalStaffRecognitionResult recognizeCrispStaffPages(const std::vector<StaffPage
             {"modelSHA256", modelSha256},
             {"local", true},
             {"confidenceMeasured", false},
+            {"confidenceMethod", "pixel notehead match, zero for unmatched events"},
             {"sourcePageCount", int(pages.size())},
             {"sourcePages", metadata},
             {"sourceNotationSHA256", QString::fromLatin1(imported.sourceSha256)},

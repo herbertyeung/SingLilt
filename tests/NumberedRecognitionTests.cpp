@@ -12,6 +12,7 @@
 #include "ui/NotationRenderer.h"
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -89,7 +90,7 @@ void checkPrintedAccidentals()
         check(recognized.score.notes.size() == 16, "An accidental must not add or remove a digit");
         std::cout << "Written alteration " << accidental << ", recognized MIDI "
                   << midiPitch(recognized.score.notes[7], 0) << ", confidence "
-                  << recognized.score.notes[7].confidence << '\n';
+                  << recognized.score.notes[7].confidence.value_or(1.0) << '\n';
         for (std::size_t i = 0; i < score.notes.size(); ++i)
         {
             const auto &note = recognized.score.notes[i];
@@ -234,6 +235,43 @@ QImage scoreImage(bool brace, bool splitBrace = false)
     return image;
 }
 
+void checkRhythmAndVoices()
+{
+    using namespace singlilt;
+    auto image = scoreImage(true);
+    {
+        QPainter painter(&image);
+        painter.setPen(QPen(Qt::black, 2));
+        // Eighth, quarter, eighth against straight quarters in the lower voice.
+        for (int x : {110, 240})
+            painter.drawLine(x, 134, x + 15, 134);
+        painter.drawLine(370, 134, 515, 134);
+        painter.drawLine(376, 94, 431, 94);
+        painter.drawLine(452, 94, 506, 94);
+        QFont font("Times New Roman");
+        font.setPixelSize(16);
+        font.setBold(true);
+        painter.setFont(font);
+        painter.drawText(QRect(432, 83, 19, 22), Qt::AlignCenter, "3");
+    }
+    const auto result = LocalRecognizer::recognize(image, "syncopation-triplet.png");
+    check(result.staffPerformance && result.score.notes.size() >= 8, "Recognize two rhythmic voices");
+    const auto &notes = result.score.notes;
+    check(notes[0].durationTicks == 240 && notes[1].durationTicks == 480 && notes[2].durationTicks == 240,
+          "Syncopation starts the sustained note on the offbeat");
+    const auto &parts = result.staffPerformance->notes;
+    for (int i = 0; i < 3; ++i)
+        check(std::ranges::any_of(
+                  parts, [i](const auto &n)
+                  { return n.staff == 1 && n.startTick == 1920 + i * 160 && n.durationTicks == 160; }),
+              "Three bracketed eighths occupy exactly one quarter");
+    check(std::ranges::any_of(parts, [](const auto &n)
+                              { return n.staff == 2 && n.startTick == 1920 && n.durationTicks == 480; }),
+          "The second voice keeps its own rhythm on the shared barline");
+    check(std::ranges::all_of(parts, [](const auto &n) { return n.confidence.has_value(); }),
+          "Both hands retain template match confidence");
+}
+
 void checkReadOnlyReview()
 {
     using namespace singlilt;
@@ -249,7 +287,7 @@ void checkReadOnlyReview()
     std::vector<int> readOnlyMeasures;
     const auto performance = buildNumberedPerformance(guide, {{0, 1, {}}}, &readOnlyMeasures);
     check(performance.notes.size() == 2 && performance.notes[1].sourceNoteIndex == -1 && guide.notes.size() == 1 &&
-              guide.notes.front().confidence == 1 && readOnlyMeasures == std::vector<int>{0},
+              !needsReview(guide.notes.front().confidence) && readOnlyMeasures == std::vector<int>{0},
           "An uncertain lower-hand sound belongs to the read-only measure list, not the editable guide");
 
     auto image = scoreImage(true);
@@ -355,7 +393,8 @@ singlilt::Project cliResult(const QString &executable, const QImage &image, cons
                          process.kill();
                          loop.quit();
                      });
-    process.start(executable, {"--recognize", input, "--vision-endpoint",
+    QFile report(output + ".json");
+    process.start(executable, {"--recognize", input, "--report", report.fileName(), "--vision-endpoint",
                                QString("http://127.0.0.1:%1/v1/chat/completions").arg(server.serverPort()),
                                "--vision-model", "fixture", "--out", output, "--language", "en_US"});
     deadline.start(30000);
@@ -371,7 +410,14 @@ singlilt::Project cliResult(const QString &executable, const QImage &image, cons
     check(process.state() == QProcess::NotRunning && process.exitStatus() == QProcess::NormalExit &&
               process.exitCode() == 0,
           "CLI recognition must accept the single-hand fixture");
-    return singlilt::loadProject(output);
+    const auto project = singlilt::loadProject(output);
+    check(report.open(QIODevice::ReadOnly), "Read CLI recognition report");
+    const auto values = QJsonDocument::fromJson(report.readAll()).object().value("confidence").toArray();
+    check(values.size() == int(project.score.notes.size()), "CLI reports confidence for every guide note");
+    for (int i = 0; i < values.size(); ++i)
+        check(values[i].toDouble(-1) == project.score.notes[std::size_t(i)].confidence.value_or(1.0),
+              "CLI confidence order matches JPP guide order");
+    return project;
 }
 } // namespace
 
@@ -389,6 +435,7 @@ int main(int argc, char **argv)
             checkPrintedAccidentals();
             checkPrintedPages();
             checkReadOnlyReview();
+            checkRhythmAndVoices();
         }
         const auto plain = LocalRecognizer::recognize(scoreImage(false), "plain.png");
         std::cout << "Plain notes=" << plain.score.notes.size() << " polyphony=" << bool(plain.staffPerformance)
@@ -417,6 +464,30 @@ int main(int argc, char **argv)
         const auto path = temporary.filePath("two-hands.jpp");
         saveProject(path, project);
         const auto reopened = loadProject(path);
+        check(reopened.score.notes.front().confidence == braced.score.notes.front().confidence &&
+                  reopened.score.notes.front().confidence.has_value(),
+              "JPP preserves guide confidence");
+        auto oldGuide = braced.score;
+        auto oldPerformance = performance;
+        const auto linked =
+            std::ranges::find_if(oldPerformance.notes, [](const auto &note) { return note.sourceNoteIndex >= 0; });
+        check(linked != oldPerformance.notes.end(), "Fixture has a linked performance note");
+        const auto position = std::size_t(linked - oldPerformance.notes.begin());
+        oldGuide.notes[std::size_t(linked->sourceNoteIndex)].confidence = 0.5;
+        linked->confidence.reset();
+        const auto restored = staffPerformanceFromJson(staffPerformanceToJson(oldPerformance), oldGuide);
+        check(restored.notes[position].confidence == 0.5, "Legacy guide-only review flags survive loading");
+        linked->confidence = 1.0;
+        const auto confirmed = staffPerformanceFromJson(staffPerformanceToJson(oldPerformance), oldGuide);
+        check(!needsReview(confirmed.notes[position].confidence), "Explicit staff confirmation takes precedence");
+        auto legacy = scoreToJson(braced.score);
+        auto entries = legacy.value("notes").toArray();
+        auto entry = entries.first().toObject();
+        entry.remove("confidence");
+        entries[0] = entry;
+        legacy.insert("notes", entries);
+        const auto migrated = scoreFromJson(legacy);
+        check(!needsReview(migrated.notes.front().confidence), "Missing confidence defaults to confirmed");
         check(reopened.notationStyle == NotationStyle::Numbered && reopened.practiceMix.accompanimentEnabled &&
                   reopened.staffPerformance &&
                   staffPerformanceToJson(*reopened.staffPerformance) == staffPerformanceToJson(performance),

@@ -7,6 +7,7 @@
 #include "recognition/CrispStaffSourceAnchors.h"
 #include <QJsonArray>
 #include <QPainter>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -158,6 +159,11 @@ QJsonObject crispStaffAnchorDiagnosticReport()
         check("Filled/hollow heads, ledger notes, both staves and same-x chord match real ink",
               basicReport.error.isEmpty() && basicReport.anchoredNotes == 6);
         check("Only the selected pitch supplies the practice guide", basicReport.anchoredGuideNotes == 3);
+        const auto scored = [](const auto &note)
+        { return note.confidence && *note.confidence > 0 && *note.confidence <= 1; };
+        check("Unique head matches supply guide and performance confidence",
+              std::ranges::all_of(basic.performance.notes, scored) &&
+                  std::ranges::all_of(basic.score.notes, scored));
         const std::array<QPointF, 6> centers{
             {{140, 170}, {140, 154}, {280, 170}, {440, 162}, {140, 316}, {350, 300}}};
         for (std::size_t index = 0; index < centers.size(); ++index)
@@ -178,7 +184,8 @@ QJsonObject crispStaffAnchorDiagnosticReport()
             applyCrispStaffSourceAnchors({missing}, repeated.imported, repeated.score, repeated.performance);
         check("A missing repeated head leaves every ambiguous optimum unanchored",
               missingReport.error.isEmpty() && missingReport.anchoredNotes == 0 &&
-                  emptyAnchors(repeated.performance) && repeated.performance.notes.size() == 3);
+                  emptyAnchors(repeated.performance) && repeated.performance.notes.size() == 3 &&
+                  repeated.performance.notes.front().confidence == 0.0);
         drawHead(missing, 300, 1, 0, false);
         const auto completeRepeated =
             applyCrispStaffSourceAnchors({missing}, repeated.imported, repeated.score, repeated.performance);

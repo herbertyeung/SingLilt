@@ -6,7 +6,6 @@
 #include "ClassroomDialog.h"
 #include "InstrumentNames.h"
 #include "MainWindow.h"
-#include "domain/NumberedPerformance.h"
 #include "NotationRenderer.h"
 #include "ScoreView.h"
 #include "StaffCorrectionDialog.h"
@@ -16,7 +15,9 @@
 #include "application/StaffAnchorCorrection.h"
 #include "application/StaffNoteEditing.h"
 #include "application/StaffPositionMapping.h"
+#include "application/StaffScoreCorrection.h"
 #include "application/StaffTimingMapping.h"
+#include "domain/NumberedPerformance.h"
 #include "i18n/LanguageManager.h"
 #include "recognition/StaffPageSplitter.h"
 #include "storage/MusicXmlImporter.h"
@@ -650,7 +651,17 @@ bool MainWindow::applyStaffInspectorNote()
         session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)].pageIndex != staffPageIndex_)
         return false;
     if (!staffNoteEditor_->hasDraft())
+    {
+        auto corrected = session_.project();
+        auto &note = corrected.staffPerformance->notes[std::size_t(selectedStaffNote_)];
+        if (!needsReview(note.confidence))
+            return true;
+        note.confidence = 1.0;
+        if (note.sourceNoteIndex >= 0)
+            corrected.score.notes[std::size_t(note.sourceNoteIndex)].confidence = 1.0;
+        applyStaffNoteEdit(std::move(corrected), selectedStaffNote_, "ui.original_playback.note_properties");
         return true;
+    }
     try
     {
         const auto before = session_.project().staffPerformance->notes[std::size_t(selectedStaffNote_)];
@@ -669,6 +680,52 @@ bool MainWindow::applyStaffInspectorNote()
         staffNoteEditor_->setError(QString::fromUtf8(error.what()));
         return false;
     }
+}
+
+void MainWindow::batchEditStaff(int first, int last, bool wholeVoice, int semitones, int scale)
+{
+    if (!canEditOriginalStaff())
+        return;
+    const auto &project = session_.project();
+    const auto &original = project.staffPerformance->notes;
+    const int selection = wholeVoice ? selectedStaffNote_ : first;
+    const auto &target = original.at(std::size_t(selection));
+    auto notes = original;
+    std::vector<std::size_t> changed;
+    for (int index = first; index < last; ++index)
+    {
+        auto &note = notes.at(std::size_t(index));
+        if (wholeVoice && (note.staff != target.staff || note.voice != target.voice))
+            continue;
+        if (semitones)
+        {
+            note.midiPitch += semitones;
+            if (note.midiPitch < 0 || note.midiPitch > 127)
+                throw std::invalid_argument("ui.batch.invalid");
+            note.staffSpelling = staffSpellingForPitch(project, note, note.midiPitch);
+            if (note.hasImageAnchor)
+            {
+                const auto box = staffAnchorForPitch(project, note, note.midiPitch, note.staffSpelling);
+                if (!box)
+                    throw std::runtime_error(trText("ui.staff_correction.invalid_position").toStdString());
+                note.source = *box;
+            }
+        }
+        if (scale < 0 && note.durationTicks % 2)
+            throw std::invalid_argument("ui.batch.invalid");
+        if (scale)
+            note.durationTicks = scale < 0 ? note.durationTicks / 2 : note.durationTicks * 2;
+        note.confidence = 1.0;
+        changed.push_back(std::size_t(index));
+    }
+    markBrokenStaffTies(original, notes);
+    // Guide projection sorts by onset. Keep the original range order for image edits.
+    auto corrected = correctedStaffProject(project, notes, project.score.writtenMeasures);
+    const int selected = findEditedStaffNote(corrected, notes[std::size_t(selection)]);
+    for (const auto index : changed)
+        if (original[index].hasImageAnchor)
+            recordStaffVisualEdit(corrected, &original[index], notes[index]);
+    applyStaffNoteEdit(std::move(corrected), selected, "ui.batch.title");
 }
 
 void MainWindow::cancelStaffInspectorNote()

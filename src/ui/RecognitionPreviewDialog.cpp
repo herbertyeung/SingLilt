@@ -269,6 +269,8 @@ void RecognitionPreviewDialog::populateNotes()
         {
             auto *item = new QTableWidgetItem(values[column]);
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            if (needsReview(note.confidence))
+                item->setForeground(notes_->palette().brush(QPalette::BrightText));
             if (column < 4 || column >= 6)
                 item->setTextAlignment(Qt::AlignCenter);
             notes_->setItem(row, column, item);
@@ -295,6 +297,8 @@ void RecognitionPreviewDialog::populateStaffNotes()
         {
             auto *item = new QTableWidgetItem(values[column]);
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            if (needsReview(note.confidence))
+                item->setForeground(notes_->palette().brush(QPalette::BrightText));
             item->setTextAlignment(Qt::AlignCenter);
             notes_->setItem(row, column, item);
         }

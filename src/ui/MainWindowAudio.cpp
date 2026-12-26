@@ -698,6 +698,33 @@ std::int64_t MainWindow::practicePositionTick() const
                : player_.positionTicks();
 }
 
+void MainWindow::seekFromSlider()
+{
+    const auto tick = position_->value();
+    const auto targetNote = [this, tick]
+    {
+        if (originalAudioMode() && !originalMappingCurrent())
+            return -1;
+        const auto event = timeline().eventIndexAtTick(tick);
+        return event ? int(timeline().events[*event].sourceNoteIndex) : -1;
+    };
+    if (!playbackActive_ && correctionMode_ && session_.project().notationStyle == NotationStyle::Numbered &&
+        !numberedEditorActive() && !canReflowNumberedImage())
+    {
+        int target = targetNote();
+        if (target >= 0 && target != selected_ && hasNoteDraft())
+        {
+            if (!resolveNoteDraft())
+                return;
+            // Applying a draft can rebuild the timeline and invalidate the audio map.
+            target = targetNote();
+        }
+        if (target >= 0 && target != selected_)
+            selectNote(target, false);
+    }
+    seekPracticeTick(tick);
+}
+
 void MainWindow::seekPracticeTick(std::int64_t tick)
 {
     if (originalAudioMode())
@@ -732,6 +759,8 @@ void MainWindow::updateOriginalPlayback()
         position_->setValue(int(tick));
     const bool inSelection = mapped && seconds >= session_.project().audioSource->selectedStartSeconds &&
                              seconds < session_.project().audioSource->selectedEndSeconds;
+    const bool editing = !playbackActive_ && correctionMode_ && selected_ >= 0 &&
+                         session_.project().notationStyle == NotationStyle::Numbered;
     const auto event = inSelection ? timeline().eventIndexAtTick(tick) : std::nullopt;
     if (event)
     {
@@ -741,12 +770,12 @@ void MainWindow::updateOriginalPlayback()
         playingProgram_ = note.program;
         playingLyric_ = QString::fromStdString(note.lyric);
         refreshPlaybackText();
-        view_->setCurrent(playingNote_, playbackActive_);
+        view_->setCurrent(editing ? selected_ : playingNote_, playbackActive_);
     }
     else
     {
         lyric_->setText(trText(mapped ? "ui.audio_import.outside_selection" : "ui.audio_import.mapping_stale"));
-        view_->setCurrent(-1, false);
+        view_->setCurrent(editing ? selected_ : -1, false);
     }
 }
 

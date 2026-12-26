@@ -320,10 +320,11 @@ QJsonObject scoreToJson(const Score &s)
                            {"line", n.line},
                            {"lyric", legacyLines.join('\n')},
                            {"verseLyrics", verses},
-                           {"confidence", n.confidence},
                            {"keyOverride", n.keyOverride},
                            {"tieToNext", n.tieToNext},
                            {"bbox", QJsonArray{n.source.x, n.source.y, n.source.width, n.source.height}}};
+        if (n.confidence)
+            object.insert("confidence", *n.confidence);
         if (n.staffSpelling)
             object.insert("staffSpelling", QJsonObject{{"step", QString(QChar(n.staffSpelling->step))},
                                                        {"alter", n.staffSpelling->alter},
@@ -456,8 +457,11 @@ Score scoreFromJson(const QJsonObject &o, bool deferTimelineValidation)
         }
         else
             note.verseLyrics = lyricVerses(note);
-        note.confidence = number(n, "confidence", 0.5);
-        require(note.confidence >= 0 && note.confidence <= 1, "messages.storage.confidence_range");
+        if (n.contains("confidence"))
+        {
+            note.confidence = number(n, "confidence", 1, true);
+            require(*note.confidence >= 0 && *note.confidence <= 1, "messages.storage.confidence_range");
+        }
         note.keyOverride = integer(n, "keyOverride", -1);
         note.tieToNext = n.value("tieToNext").toBool();
         if (n.contains("staffSpelling"))

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "StaffPerformance.h"
+#include <span>
 
 namespace singlilt
 {
@@ -32,6 +33,9 @@ struct NumberedGuideCorrection
 // Correct the practice guide without dropping or stretching the other written hand.
 NumberedGuideCorrection correctedNumberedGuide(const Score &score, const StaffPerformance &performance,
                                                std::size_t noteIndex, Note replacement);
+NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPerformance &performance,
+                                               std::size_t first, std::span<const Note> replacements,
+                                               int chordSemitones = 0);
 NumberedGuideCorrection correctedNumberedMetadata(const Score &score, const StaffPerformance &performance,
                                                   int tonic, int beatsPerBar, int beatUnit);
 } // namespace singlilt

@@ -3,12 +3,49 @@
 // Author: Herbert Yeung
 // SPDX-License-Identifier: MIT
 #include "NumberedCompositionEditing.h"
+#include "PianoTranscription.h"
 #include "domain/NumberedEditing.h"
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 namespace singlilt
 {
+Score editedNumberedRange(const Score &source, std::size_t first, std::size_t end, int semitones, int scale)
+{
+    if (first >= end || end > source.notes.size() || scale < -1 || scale > 1)
+        throw std::invalid_argument("ui.batch.invalid");
+    auto score = source;
+    for (auto index = first; index < end; ++index)
+    {
+        auto &note = score.notes[index];
+        if (semitones && note.degree)
+        {
+            // Spell relative to the tonic so key changes remain in effect.
+            if (semitones % 12 == 0 && std::abs(note.octave + semitones / 12) <= 4)
+                note.octave += semitones / 12;
+            else
+            {
+                const auto spelling = spellPianoPitch(midiPitch(note, 0, semitones), 0);
+                note.degree = spelling.degree;
+                note.octave = spelling.octave;
+                note.accidental = spelling.accidental;
+            }
+            note.staffSpelling.reset();
+        }
+        if (scale)
+        {
+            if ((scale < 0 && note.durationTicks % 2) ||
+                (scale > 0 && note.durationTicks > MaximumNoteDurationTicks / 2))
+                throw std::invalid_argument("ui.batch.invalid");
+            note.durationTicks = scale < 0 ? note.durationTicks / 2 : note.durationTicks * 2;
+        }
+        if (scale || (semitones && note.degree))
+            note.confidence = 1.0;
+    }
+    return score;
+}
+
 int addNumberedVoice(NumberedComposition &composition, std::string name)
 {
     if (composition.voices.size() >= MaximumNumberedVoices ||

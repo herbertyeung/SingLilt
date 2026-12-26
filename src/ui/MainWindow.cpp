@@ -730,6 +730,7 @@ void MainWindow::selectNote(int index, bool seek)
     if (index < 0 || index >= int(session_.project().score.notes.size()))
     {
         selected_ = -1;
+        noteTitle_->setStyleSheet({});
         view_->setCurrent(-1, false);
         refreshNumberedEditor();
         if (session_.project().staffPerformance && !session_.project().staffImagePlayback &&
@@ -758,6 +759,7 @@ void MainWindow::selectNote(int index, bool seek)
     }
     selected_ = index;
     const auto &n = session_.project().score.notes[size_t(index)];
+    noteTitle_->setStyleSheet(needsReview(n.confidence) ? "color: palette(bright-text);" : "");
     noteTitle_->setText(
         QString(trText("ui.inspector.note")).arg(index + 1).arg(session_.project().score.notes.size()));
     degree_->setCurrentIndex(degree_->findData(n.degree));
@@ -826,7 +828,8 @@ void MainWindow::updateNote()
         setStatus("ui.staff.guide_only");
         return;
     }
-    if (selected_ < 0 || (!hasNoteDraft() && session_.project().score.notes[size_t(selected_)].confidence >= 1))
+    if (selected_ < 0 ||
+        (!hasNoteDraft() && session_.project().score.notes[size_t(selected_)].confidence.value_or(1.0) >= 1))
         return;
     const auto before = materialState();
     auto n = session_.project().score.notes[size_t(selected_)];
@@ -959,7 +962,9 @@ void MainWindow::updatePlayback()
     playbackActive_ = active;
     play_->setText(trText(active ? "ui.transport.pause" : "ui.transport.play"));
     refreshSynthPosition(tick);
-    const bool editing = !active && (numberedEditorActive() || (correctionMode_ && canReflowNumberedImage()));
+    const bool editing = !active && correctionMode_ &&
+                         session_.project().notationStyle == NotationStyle::Numbered &&
+                         (selected_ >= 0 || numberedEditorActive() || canReflowNumberedImage());
     auto event = timeline().eventIndexAtTick(tick);
     if (event)
     {

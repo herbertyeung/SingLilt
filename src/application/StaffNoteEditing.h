@@ -9,6 +9,10 @@
 
 namespace singlilt
 {
+// Compare batch edits in the original event order, before guide projection sorts them.
+void markBrokenStaffTies(const std::vector<StaffPerformanceNote> &original,
+                         std::vector<StaffPerformanceNote> &edited);
+
 // Both operations preserve original pixels and rebuild the guide; performance indexes may change.
 Project addedStaffNote(const Project &original, StaffPerformanceNote note);
 Project deletedStaffNote(const Project &original, int performanceIndex);
