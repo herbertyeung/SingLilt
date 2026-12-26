@@ -12,17 +12,38 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
 namespace singlilt
 {
-NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
+namespace
+{
+class ToolPage final : public QScrollArea
+{
+  public:
+    QSize sizeHint() const override
+    {
+        auto size = widget()->sizeHint();
+        if (horizontalScrollBar()->maximum() > 0)
+            size.rheight() += horizontalScrollBar()->sizeHint().height();
+        return size;
+    }
+    QSize minimumSizeHint() const override
+    {
+        return {0, sizeHint().height()};
+    }
+};
+} // namespace
+
+NumberedEditorToolbar::NumberedEditorToolbar(QStatusBar &status, QWidget *parent) : QWidget(parent)
 {
     setObjectName("numberedEditorToolbar");
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(6);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto action = [this](QHBoxLayout *row, const char *key, const char *name, NumberedEditAction command)
     {
         auto *button = new QPushButton(trText(key));
@@ -43,8 +64,12 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
     auto *panels = new QWidget;
     panels->setObjectName("editorPanelToggles");
     auto *panelRow = new QHBoxLayout(panels);
-    panelRow->setContentsMargins(0, 0, 4, 4);
-    panelRow->setSpacing(6);
+    panelRow->setContentsMargins(0, 0, 4, 0);
+    panelRow->setSpacing(4);
+    action(panelRow, "ui.piano.open", "editorPianoPerformance", NumberedEditAction::PianoPerformance);
+    action(panelRow, "ui.editor.append", "editorAppend", NumberedEditAction::Append);
+    action(panelRow, "ui.editor.delete_note", "editorDeleteNote", NumberedEditAction::DeleteNote);
+    panelRow->addSpacing(8);
     for (bool keyboard : {true, false})
     {
         const char *key = keyboard ? "ui.editor.keyboard" : "ui.editor.properties";
@@ -66,13 +91,16 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
     tabs_->setCornerWidget(panels, Qt::TopRightCorner);
     auto page = [this](const char *key)
     {
-        auto *scroll = new QScrollArea;
+        auto *scroll = new ToolPage;
+        connect(scroll->horizontalScrollBar(), &QScrollBar::rangeChanged, scroll,
+                [scroll] { scroll->updateGeometry(); });
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setWidgetResizable(true);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         auto *content = new QWidget;
         auto *row = new QHBoxLayout(content);
-        row->setContentsMargins(8, 6, 8, 6);
+        row->setContentsMargins(6, 2, 6, 2);
+        row->setSpacing(4);
         scroll->setWidget(content);
         tabs_->addTab(scroll, trText(key));
         return row;
@@ -137,17 +165,17 @@ NumberedEditorToolbar::NumberedEditorToolbar(QWidget *parent) : QWidget(parent)
     action(marks, "ui.editor.accent", "editorAccent", NumberedEditAction::Accent);
     action(marks, "ui.editor.staccato", "editorStaccato", NumberedEditAction::Staccato);
     marks->addStretch();
-    tabs_->setFixedHeight(90);
-    auto *status = new QHBoxLayout;
     position_ = new QLabel;
     position_->setObjectName("editorPosition");
-    status->addWidget(position_);
-    status->addStretch();
-    action(status, "ui.piano.open", "editorPianoPerformance", NumberedEditAction::PianoPerformance);
-    action(status, "ui.editor.append", "editorAppend", NumberedEditAction::Append);
-    action(status, "ui.editor.delete_note", "editorDeleteNote", NumberedEditAction::DeleteNote);
-    layout->addLayout(status);
+    status.addPermanentWidget(position_);
 }
+
+void NumberedEditorToolbar::setVisible(bool visible)
+{
+    QWidget::setVisible(visible);
+    position_->setVisible(visible);
+}
+
 void NumberedEditorToolbar::setImageEditing(bool enabled)
 {
     tabs_->setTabEnabled(2, !enabled);

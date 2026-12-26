@@ -21,8 +21,8 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
     setObjectName("workspaceHeader");
     setAttribute(Qt::WA_StyledBackground);
     auto *row = new QHBoxLayout(this);
-    row->setContentsMargins(4, 6, 4, 6);
-    row->setSpacing(16);
+    row->setContentsMargins(4, 0, 4, 0);
+    row->setSpacing(10);
     document_ = new QWidget;
     document_->setObjectName("documentIdentity");
     auto *identityRow = new QHBoxLayout(document_);
@@ -42,8 +42,9 @@ WorkspaceHeader::WorkspaceHeader(QWidget *parent) : QWidget(parent)
     commands_ = new QToolBar;
     commands_->setObjectName("documentCommands");
     commands_->setMovable(false);
+    commands_->layout()->setContentsMargins(0, 0, 0, 0);
     commands_->setFloatable(false);
-    commands_->setIconSize(QSize(18, 18));
+    commands_->setIconSize(QSize(16, 16));
     commands_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     row->addWidget(commands_);
     row->addWidget(document_, 1);
@@ -92,11 +93,10 @@ void WorkspaceHeader::setActions(QAction *open, QAction *create, QAction *save, 
         auto *button = qobject_cast<QToolButton *>(commands_->widgetForAction(action));
         button->setObjectName(name);
         button->setAccessibleName(action->text());
-        return button;
     };
-    add(open, "editorOpen")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    add(create, "editorNew")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    add(save, "editorSave")->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    add(open, "editorOpen");
+    add(create, "editorNew");
+    add(save, "editorSave");
     commands_->addSeparator();
     add(undo, "editorUndo");
     add(redo, "editorRedo");

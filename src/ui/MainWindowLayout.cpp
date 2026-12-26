@@ -62,12 +62,12 @@ void MainWindow::createUi()
     root->setObjectName("root");
     setCentralWidget(root);
     auto *outer = new QVBoxLayout(root);
-    outer->setContentsMargins(12, 8, 12, 6);
-    outer->setSpacing(6);
+    outer->setContentsMargins(12, 2, 12, 6);
+    outer->setSpacing(2);
     auto *workspace = new QWidget(root);
     auto *layout = new QVBoxLayout(workspace);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(6);
+    layout->setSpacing(3);
     view_ = new ScoreView;
     view_->setObjectName("scoreView");
     view_->staffNoteClicked = [this](int index) { selectStaffNote(index); };

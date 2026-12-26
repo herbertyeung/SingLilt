@@ -13,7 +13,7 @@ namespace singlilt
 NumberedVoicePanel::NumberedVoicePanel(QWidget *parent) : QWidget(parent)
 {
     auto *row = new QHBoxLayout(this);
-    row->setContentsMargins(8, 6, 8, 6);
+    row->setContentsMargins(6, 1, 6, 1);
     voices_ = new QComboBox;
     voices_->setObjectName("numberedVoiceSelector");
     voices_->setMinimumWidth(150);
