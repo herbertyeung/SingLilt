@@ -155,6 +155,7 @@ class MainWindow : public QMainWindow
     void redoMaterialEdit();
 
     AccompanimentPlan activeAccompanimentPlan() const;
+    void seekFromSlider();
     void seekPracticeTick(std::int64_t tick);
     void togglePlayback();
     void updatePlayback();

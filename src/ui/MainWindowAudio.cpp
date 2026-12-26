@@ -698,6 +698,33 @@ std::int64_t MainWindow::practicePositionTick() const
                : player_.positionTicks();
 }
 
+void MainWindow::seekFromSlider()
+{
+    const auto tick = position_->value();
+    const auto targetNote = [this, tick]
+    {
+        if (originalAudioMode() && !originalMappingCurrent())
+            return -1;
+        const auto event = timeline().eventIndexAtTick(tick);
+        return event ? int(timeline().events[*event].sourceNoteIndex) : -1;
+    };
+    if (!playbackActive_ && correctionMode_ && session_.project().notationStyle == NotationStyle::Numbered &&
+        !numberedEditorActive() && !canReflowNumberedImage())
+    {
+        int target = targetNote();
+        if (target >= 0 && target != selected_ && hasNoteDraft())
+        {
+            if (!resolveNoteDraft())
+                return;
+            // Applying a draft can rebuild the timeline and invalidate the audio map.
+            target = targetNote();
+        }
+        if (target >= 0 && target != selected_)
+            selectNote(target, false);
+    }
+    seekPracticeTick(tick);
+}
+
 void MainWindow::seekPracticeTick(std::int64_t tick)
 {
     if (originalAudioMode())
