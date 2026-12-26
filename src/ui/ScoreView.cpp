@@ -350,7 +350,8 @@ void ScoreView::fitWidth()
     fitWidth_ = true;
     if (scene_.sceneRect().width() > 0)
     {
-        applyZoom((viewport()->width() - 24) / scene_.sceneRect().width(), viewport()->rect().center());
+        const QPoint topCenter(viewport()->rect().center().x(), 0);
+        applyZoom((viewport()->width() - 24) / scene_.sceneRect().width(), topCenter);
     }
 }
 
