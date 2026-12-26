@@ -541,7 +541,8 @@ class WorkspaceProbe final : public QObject
             check("Next review selects uncertain note in correction",
                   correctionMode->isChecked() && !practiceMode->isChecked() && view->currentNoteIndex() == 2);
             control<QPushButton>("inspectorNextUncertain")->click();
-            check("Sidebar advances to the next uncertain note", view->currentNoteIndex() == 5);
+            window_.updatePlayback();
+            check("Paused playback keeps the sidebar review selection", view->currentNoteIndex() == 5);
             control<QPushButton>("inspectorNextUncertain")->click();
             check("Sidebar wraps to the first uncertain note", view->currentNoteIndex() == 2);
             checkBatchEdit();

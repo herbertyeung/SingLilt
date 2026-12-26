@@ -732,6 +732,8 @@ void MainWindow::updateOriginalPlayback()
         position_->setValue(int(tick));
     const bool inSelection = mapped && seconds >= session_.project().audioSource->selectedStartSeconds &&
                              seconds < session_.project().audioSource->selectedEndSeconds;
+    const bool editing = !playbackActive_ && correctionMode_ && selected_ >= 0 &&
+                         session_.project().notationStyle == NotationStyle::Numbered;
     const auto event = inSelection ? timeline().eventIndexAtTick(tick) : std::nullopt;
     if (event)
     {
@@ -741,12 +743,12 @@ void MainWindow::updateOriginalPlayback()
         playingProgram_ = note.program;
         playingLyric_ = QString::fromStdString(note.lyric);
         refreshPlaybackText();
-        view_->setCurrent(playingNote_, playbackActive_);
+        view_->setCurrent(editing ? selected_ : playingNote_, playbackActive_);
     }
     else
     {
         lyric_->setText(trText(mapped ? "ui.audio_import.outside_selection" : "ui.audio_import.mapping_stale"));
-        view_->setCurrent(-1, false);
+        view_->setCurrent(editing ? selected_ : -1, false);
     }
 }
 

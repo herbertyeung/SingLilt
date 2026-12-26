@@ -962,7 +962,9 @@ void MainWindow::updatePlayback()
     playbackActive_ = active;
     play_->setText(trText(active ? "ui.transport.pause" : "ui.transport.play"));
     refreshSynthPosition(tick);
-    const bool editing = !active && (numberedEditorActive() || (correctionMode_ && canReflowNumberedImage()));
+    const bool editing = !active && correctionMode_ &&
+                         session_.project().notationStyle == NotationStyle::Numbered &&
+                         (selected_ >= 0 || numberedEditorActive() || canReflowNumberedImage());
     auto event = timeline().eventIndexAtTick(tick);
     if (event)
     {
