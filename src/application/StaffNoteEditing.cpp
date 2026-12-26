@@ -90,38 +90,43 @@ void markBrokenStaffTies(const std::vector<StaffPerformanceNote> &original,
 {
     requireNoteEdit(original.size() == edited.size(), "ui.staff_correction.invalid_note");
     using TieKey = std::tuple<int, std::string, int, std::int64_t>;
-    std::map<TieKey, std::deque<std::size_t>> stops;
+    std::vector<std::size_t> order;
     for (std::size_t i = 0; i < original.size(); ++i)
-    {
-        const auto &note = original[i];
-        if (note.tieStop && !note.unresolvedSoundTie)
-            stops[{note.staff, note.voice, note.midiPitch, note.startTick}].push_back(i);
-    }
+        if ((original[i].tieStart || original[i].tieStop) && !original[i].unresolvedSoundTie)
+            order.push_back(i);
+    std::stable_sort(order.begin(), order.end(),
+                     [&](auto a, auto b) { return original[a].startTick < original[b].startTick; });
 
-    // Walk each original chain once. A uniform transposition preserves its links.
-    for (std::size_t i = 0; i < original.size(); ++i)
+    // Match playback FIFO order, including the point at which a continuation rejoins the queue.
+    struct Chain
     {
-        if (!original[i].tieStart || original[i].tieStop || original[i].unresolvedSoundTie)
-            continue;
-        std::vector<std::size_t> chain{i};
+        std::vector<std::size_t> indices;
         bool broken = false;
-        while (original[chain.back()].tieStart)
+    };
+    std::map<TieKey, std::deque<Chain>> pending;
+    for (const auto index : order)
+    {
+        const auto &note = original[index];
+        Chain chain;
+        if (note.tieStop)
         {
-            const auto &note = original[chain.back()];
-            auto &matches = stops[{note.staff, note.voice, note.midiPitch, note.startTick + note.durationTicks}];
+            auto &matches = pending[{note.staff, note.voice, note.midiPitch, note.startTick}];
             if (matches.empty())
                 throw std::invalid_argument("messages.staff.invalid_performance_tie");
-            const auto next = matches.front();
+            chain = std::move(matches.front());
             matches.pop_front();
-            const auto &previous = edited[chain.back()];
-            if (previous.midiPitch != edited[next].midiPitch ||
-                previous.startTick + previous.durationTicks != edited[next].startTick)
-                broken = true;
-            chain.push_back(next);
+            const auto &previous = edited[chain.indices.back()];
+            if (previous.midiPitch != edited[index].midiPitch ||
+                previous.startTick + previous.durationTicks != edited[index].startTick)
+                chain.broken = true;
         }
-        if (broken)
-            for (auto index : chain)
-                edited[index].unresolvedSoundTie = true;
+        chain.indices.push_back(index);
+        if (note.tieStart)
+            pending[{note.staff, note.voice, note.midiPitch, note.startTick + note.durationTicks}].push_back(
+                std::move(chain));
+        else if (chain.broken)
+            for (auto segment : chain.indices)
+                edited[segment].unresolvedSoundTie = true;
     }
 }
 
