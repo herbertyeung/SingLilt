@@ -61,6 +61,7 @@ set(APP_FILES
     src/ui/ThemeManager.h src/ui/ThemeManager.cpp
     src/diagnostics/NativeStaffProcessCheck.h src/diagnostics/NativeStaffProcessCheck.cpp
     src/settings/LegacyMigration.h src/settings/LegacyMigration.cpp
+    src/application/ProjectSession.h src/application/ProjectSession.cpp
     src/application/StaffAnchorCorrection.h src/application/StaffAnchorCorrection.cpp
     src/application/StaffNoteEditing.h src/application/StaffNoteEditing.cpp
     src/application/StaffPositionMapping.h src/application/StaffPositionMapping.cpp

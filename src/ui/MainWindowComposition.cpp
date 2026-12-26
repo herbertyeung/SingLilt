@@ -17,20 +17,20 @@ namespace singlilt
 {
 NumberedComposition MainWindow::currentNumberedComposition() const
 {
-    if (project_.numberedComposition)
-        return *project_.numberedComposition;
-    return {{{1, trText("ui.editor.voice_name").arg(1).toStdString(), project_.score.notes}}, 2};
+    if (session_.project().numberedComposition)
+        return *session_.project().numberedComposition;
+    return {{{1, trText("ui.editor.voice_name").arg(1).toStdString(), session_.project().score.notes}}, 2};
 }
 bool MainWindow::commitNumberedComposition(Score score, NumberedComposition composition, int active, int selection,
                                            const char *key)
 {
-    if ((!numberedEditorActive() && !project_.numberedComposition) || busy_ || audioLoading_ ||
+    if ((!numberedEditorActive() && !session_.project().numberedComposition) || busy_ || audioLoading_ ||
         notePreviewLoading_)
         return false;
     try
     {
-        if (project_.numberedComposition && score == project_.score &&
-            composition == *project_.numberedComposition)
+        if (session_.project().numberedComposition && score == session_.project().score &&
+            composition == *session_.project().numberedComposition)
             return true;
         if (!composition.structure.measures.empty())
         {
@@ -40,10 +40,10 @@ bool MainWindow::commitNumberedComposition(Score score, NumberedComposition comp
         NumberedScoreLayout layout;
         auto image = renderNumberedComposition(score, composition, active, layout);
         auto before = materialState();
-        before.numberedScore = project_.score;
-        project_.score = std::move(score);
-        project_.numberedComposition = std::move(composition);
-        project_.image = std::move(image);
+        before.numberedScore = session_.project().score;
+        session_.project().score = std::move(score);
+        session_.project().numberedComposition = std::move(composition);
+        session_.project().image = std::move(image);
         numberedLayout_ = std::move(layout);
         if (activeNumberedVoice_ != active)
         {
@@ -58,7 +58,8 @@ bool MainWindow::commitNumberedComposition(Score score, NumberedComposition comp
         loadingNote_ = true;
         selectNote(selected_, false);
         loadingNote_ = false;
-        setStatus("ui.editor.voice_ready", {QString::number(project_.numberedComposition->voices.size())});
+        setStatus("ui.editor.voice_ready",
+                  {QString::number(session_.project().numberedComposition->voices.size())});
         return true;
     }
     catch (const std::exception &error)
@@ -75,13 +76,13 @@ bool MainWindow::selectNumberedVoice(int id)
         refreshNumberedEditor();
         return false;
     }
-    if (!project_.numberedComposition || id == activeNumberedVoice_)
+    if (!session_.project().numberedComposition || id == activeNumberedVoice_)
         return id == activeNumberedVoice_;
     try
     {
-        auto guide = project_.score;
-        guide.notes = numberedVoice(*project_.numberedComposition, id).notes;
-        project_.score = std::move(guide);
+        auto guide = session_.project().score;
+        guide.notes = numberedVoice(*session_.project().numberedComposition, id).notes;
+        session_.project().score = std::move(guide);
         activeNumberedVoice_ = id;
         inputDynamic_ = 0;
         inputAccent_ = inputStaccato_ = false;
@@ -91,7 +92,8 @@ bool MainWindow::selectNumberedVoice(int id)
         // Refresh the engine's guide and retain both the transport position and the cached raster.
         rebuild(true, false);
         selectNumberedInput(0);
-        setStatus("ui.editor.voice_ready", {QString::number(project_.numberedComposition->voices.size())});
+        setStatus("ui.editor.voice_ready",
+                  {QString::number(session_.project().numberedComposition->voices.size())});
         return true;
     }
     catch (const std::exception &error)
@@ -138,7 +140,7 @@ void MainWindow::numberedVoiceAction(VoiceAction action)
         }
         else
             moveNumberedVoice(composition, active, action == VoiceAction::Up ? -1 : 1);
-        auto score = project_.score;
+        auto score = session_.project().score;
         score.notes = numberedVoice(composition, active).notes;
         const int selection = action == VoiceAction::Add || action == VoiceAction::Remove ? -1 : selected_;
         commitNumberedComposition(std::move(score), std::move(composition), active, selection, "ui.editor.voices");
@@ -158,7 +160,7 @@ void MainWindow::setNumberedDynamic(int level)
     inputDynamic_ = level;
     if (selected_ < 0)
         return;
-    auto score = project_.score;
+    auto score = session_.project().score;
     score.notes[std::size_t(selected_)].dynamicLevel = level;
     commitNumberedScore(std::move(score), "ui.editor.marks", selected_, false);
 }

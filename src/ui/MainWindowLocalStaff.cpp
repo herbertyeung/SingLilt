@@ -201,7 +201,7 @@ void MainWindow::applyLocalStaffResult()
     localStaffOriginalImage_ = original;
     debugText_ = log;
     discardLocalStaffResult();
-    setStatus("ui.local_staff.applied", {QString::number(project_.staffPerformance->notes.size())});
+    setStatus("ui.local_staff.applied", {QString::number(session_.project().staffPerformance->notes.size())});
 }
 
 void MainWindow::discardLocalStaffResult()

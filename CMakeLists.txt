@@ -118,7 +118,7 @@ set_target_properties(SingLilt PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:SingLilt>")
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT SingLilt)
 
-set_target_properties(SingLilt PROPERTIES FOLDER "App")
+set_target_properties(SingLilt PROPERTIES FOLDER "App" AUTOMOC ON)
 if(MSVC)
     target_compile_options(SingLilt PRIVATE /W4 /permissive- /utf-8 /Zc:__cplusplus)
 endif()

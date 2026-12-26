@@ -532,7 +532,7 @@ void MainWindow::applyAudioResult()
     const Project candidate = *audioCandidate_;
     QMessageBox confirm(
         QMessageBox::Question, trText("ui.audio_import.replace_title"),
-        trText("ui.audio_import.replace_message").arg(QString::fromStdString(project_.score.title)),
+        trText("ui.audio_import.replace_message").arg(QString::fromStdString(session_.project().score.title)),
         QMessageBox::Yes | QMessageBox::No, audioPreview_);
     confirm.setObjectName("audioReplaceConfirmation");
     confirm.setDefaultButton(QMessageBox::No);
@@ -575,17 +575,17 @@ bool MainWindow::originalAudioMode() const
 bool MainWindow::originalMappingCurrent() const
 {
     return playbackSource_ &&
-           mappingMatchesInput(project_, originalAudio_, playbackSource_->currentData().toInt());
+           mappingMatchesInput(session_.project(), originalAudio_, playbackSource_->currentData().toInt());
 }
 
 void MainWindow::changePlaybackSource()
 {
-    if (!loading_)
-        markModified();
+    if (!session_.loading())
+        session_.markModified();
     const int requested = playbackSource_->currentData().toInt();
     const int previous = previousOriginalSource_;
-    const auto tick = previous > 0 && mappingMatchesInput(project_, originalAudio_, previous)
-                          ? sourceTickAtSeconds(*project_.audioSource, originalAudio_.positionSeconds())
+    const auto tick = previous > 0 && mappingMatchesInput(session_.project(), originalAudio_, previous)
+                          ? sourceTickAtSeconds(*session_.project().audioSource, originalAudio_.positionSeconds())
                           : player_.positionTicks();
     auto restoreSelection = [this, previous]
     {
@@ -595,7 +595,8 @@ void MainWindow::changePlaybackSource()
     };
     if (requested > 0)
     {
-        const QString path = project_.audioSource ? inputPath(*project_.audioSource, requested) : QString();
+        const QString path =
+            session_.project().audioSource ? inputPath(*session_.project().audioSource, requested) : QString();
         if (path.isEmpty())
         {
             if (originalAudio_.isLoading() && restorePendingOriginalSource_)
@@ -693,8 +694,9 @@ void MainWindow::changePlaybackSource()
                 if (originalMappingCurrent())
                 {
                     const auto mappedTick =
-                        previous > 0 ? sourceTickAtSeconds(*project_.audioSource, previousSeconds) : previousTick;
-                    if (!originalAudio_.seek(sourceSecondsAtTick(*project_.audioSource, mappedTick)))
+                        previous > 0 ? sourceTickAtSeconds(*session_.project().audioSource, previousSeconds)
+                                     : previousTick;
+                    if (!originalAudio_.seek(sourceSecondsAtTick(*session_.project().audioSource, mappedTick)))
                     {
                         restorePlayback(originalAudio_.errorString());
                         return;
@@ -723,7 +725,7 @@ void MainWindow::changePlaybackSource()
 std::int64_t MainWindow::practicePositionTick() const
 {
     return originalAudioMode() && originalMappingCurrent()
-               ? sourceTickAtSeconds(*project_.audioSource, originalAudio_.positionSeconds())
+               ? sourceTickAtSeconds(*session_.project().audioSource, originalAudio_.positionSeconds())
                : player_.positionTicks();
 }
 
@@ -732,7 +734,7 @@ void MainWindow::seekPracticeTick(std::int64_t tick)
     if (originalAudioMode())
     {
         if (originalMappingCurrent())
-            originalAudio_.seek(sourceSecondsAtTick(*project_.audioSource, tick));
+            originalAudio_.seek(sourceSecondsAtTick(*session_.project().audioSource, tick));
         else
             setStatus("ui.audio_import.mapping_stale");
     }
@@ -744,10 +746,10 @@ void MainWindow::updateOriginalPlayback()
 {
     const double seconds = originalAudio_.positionSeconds();
     const bool mapped = originalMappingCurrent();
-    auto tick = mapped ? sourceTickAtSeconds(*project_.audioSource, seconds) : 0;
+    auto tick = mapped ? sourceTickAtSeconds(*session_.project().audioSource, seconds) : 0;
     if (mapped && playIntent_ && loop_->isChecked() && loopEnd_ > loopStart_ && tick >= loopEnd_)
     {
-        originalAudio_.seek(sourceSecondsAtTick(*project_.audioSource, loopStart_));
+        originalAudio_.seek(sourceSecondsAtTick(*session_.project().audioSource, loopStart_));
         if (!originalAudio_.isPlaying())
             originalAudio_.play();
         tick = loopStart_;
@@ -759,12 +761,12 @@ void MainWindow::updateOriginalPlayback()
     time_->setText(QString("%1 / %2 s").arg(seconds, 0, 'f', 1).arg(originalAudio_.durationSeconds(), 0, 'f', 1));
     if (!position_->isSliderDown())
         position_->setValue(int(tick));
-    const bool inSelection = mapped && seconds >= project_.audioSource->selectedStartSeconds &&
-                             seconds < project_.audioSource->selectedEndSeconds;
-    const auto event = inSelection ? timeline_.eventIndexAtTick(tick) : std::nullopt;
+    const bool inSelection = mapped && seconds >= session_.project().audioSource->selectedStartSeconds &&
+                             seconds < session_.project().audioSource->selectedEndSeconds;
+    const auto event = inSelection ? timeline().eventIndexAtTick(tick) : std::nullopt;
     if (event)
     {
-        const auto &note = timeline_.events[*event];
+        const auto &note = timeline().events[*event];
         playingNote_ = int(note.sourceNoteIndex);
         playingVerse_ = note.verseIndex;
         playingProgram_ = note.program;

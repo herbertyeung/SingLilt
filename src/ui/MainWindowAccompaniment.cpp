@@ -136,30 +136,31 @@ void MainWindow::chooseGmSoundFont()
 }
 AccompanimentPlan MainWindow::activeAccompanimentPlan() const
 {
-    if (project_.numberedComposition)
-        return compositionPlaybackPlan(project_.score, *project_.numberedComposition);
-    if (project_.staffPerformance)
-        return buildStaffPerformancePlan(project_.score, timeline_, *project_.staffPerformance);
-    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : project_.accompaniment;
-    if (!project_.staffPerformance &&
-        (!arrangement || arrangement->melodyFingerprint != accompanimentFingerprint(project_.score)))
+    if (session_.project().numberedComposition)
+        return compositionPlaybackPlan(session_.project().score, *session_.project().numberedComposition);
+    if (session_.project().staffPerformance)
+        return buildStaffPerformancePlan(session_.project().score, timeline(),
+                                         *session_.project().staffPerformance);
+    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : session_.project().accompaniment;
+    if (!session_.project().staffPerformance &&
+        (!arrangement || arrangement->melodyFingerprint != accompanimentFingerprint(session_.project().score)))
         return {};
-    auto plan = buildAccompanimentPlan(project_.score, timeline_, *arrangement);
+    auto plan = buildAccompanimentPlan(session_.project().score, timeline(), *arrangement);
     return plan.valid() ? plan : AccompanimentPlan{};
 }
 void MainWindow::generatePracticeAccompaniment()
 {
-    if (project_.numberedComposition)
+    if (session_.project().numberedComposition)
     {
         setStatus("ui.editor.shared_sound");
         return;
     }
-    if (project_.staffPerformance)
+    if (session_.project().staffPerformance)
     {
         setStatus("ui.staff.original_parts");
         return;
     }
-    if (busy_ || audioLoading_ || project_.score.notes.empty())
+    if (busy_ || audioLoading_ || session_.project().score.notes.empty())
         return;
     if (accompanimentPanel_)
     {
@@ -168,11 +169,12 @@ void MainWindow::generatePracticeAccompaniment()
         accompanimentPanel_->activateWindow();
         return;
     }
-    auto settings = project_.accompaniment ? project_.accompaniment->settings : AccompanimentSettings{};
+    auto settings =
+        session_.project().accompaniment ? session_.project().accompaniment->settings : AccompanimentSettings{};
     settings.pattern = AccompanimentPattern(accompanimentPattern_->currentData().toInt());
-    auto candidate = generateAccompaniment(project_.score, settings);
-    accompanimentPanel_ =
-        new AccompanimentPanel(project_.score, std::move(candidate), project_.accompaniment, this);
+    auto candidate = generateAccompaniment(session_.project().score, settings);
+    accompanimentPanel_ = new AccompanimentPanel(session_.project().score, std::move(candidate),
+                                                 session_.project().accompaniment, this);
     accompanimentPanel_->auditionRequested = [this](const AccompanimentArrangement &arrangement)
     { return auditionAccompaniment(arrangement); };
     accompanimentPanel_->confirmationRequested = [this](const AccompanimentArrangement &arrangement)
@@ -189,10 +191,10 @@ void MainWindow::generatePracticeAccompaniment()
 }
 bool MainWindow::auditionAccompaniment(const AccompanimentArrangement &arrangement)
 {
-    if (audioLoading_ || arrangement.melodyFingerprint != accompanimentFingerprint(project_.score))
+    if (audioLoading_ || arrangement.melodyFingerprint != accompanimentFingerprint(session_.project().score))
         return false;
     const bool firstAudition = !auditionArrangement_;
-    const auto plan = buildAccompanimentPlan(project_.score, timeline_, arrangement);
+    const auto plan = buildAccompanimentPlan(session_.project().score, timeline(), arrangement);
     if (!plan.valid() || !player_.setAccompanimentPlan(plan, arrangement.settings))
     {
         setStatusMessage(player_.errorString());
@@ -200,7 +202,7 @@ bool MainWindow::auditionAccompaniment(const AccompanimentArrangement &arrangeme
     }
     if (!preAuditionMix_)
     {
-        preAuditionMix_ = project_.practiceMix;
+        preAuditionMix_ = session_.project().practiceMix;
         preAuditionPlaybackSource_ = playbackSource_ ? playbackSource_->currentData().toInt() : 0;
     }
     if (originalAudioMode())
@@ -216,24 +218,24 @@ bool MainWindow::auditionAccompaniment(const AccompanimentArrangement &arrangeme
 }
 bool MainWindow::confirmAccompaniment(const AccompanimentArrangement &arrangement)
 {
-    if (audioLoading_ || arrangement.melodyFingerprint != accompanimentFingerprint(project_.score))
+    if (audioLoading_ || arrangement.melodyFingerprint != accompanimentFingerprint(session_.project().score))
         return false;
-    const auto plan = buildAccompanimentPlan(project_.score, timeline_, arrangement);
+    const auto plan = buildAccompanimentPlan(session_.project().score, timeline(), arrangement);
     if (!plan.valid() || !player_.setAccompanimentPlan(plan, arrangement.settings))
     {
         setStatusMessage(player_.errorString());
         return false;
     }
-    project_.accompaniment = arrangement;
+    session_.project().accompaniment = arrangement;
     if (preAuditionMix_)
-        project_.practiceMix = auditionMix_;
+        session_.project().practiceMix = auditionMix_;
     else
-        project_.practiceMix.accompanimentEnabled = true;
+        session_.project().practiceMix.accompanimentEnabled = true;
     auditionArrangement_.reset();
     preAuditionMix_.reset();
     preAuditionPlaybackSource_.reset();
-    player_.setPracticeMix(project_.practiceMix);
-    markModified();
+    player_.setPracticeMix(session_.project().practiceMix);
+    session_.markModified();
     refreshPracticeControls();
     refreshIssues();
     return true;
@@ -249,12 +251,13 @@ void MainWindow::cancelAccompanimentPreview()
     auditionArrangement_.reset();
     preAuditionMix_.reset();
     preAuditionPlaybackSource_.reset();
-    const auto settings = project_.accompaniment ? project_.accompaniment->settings : AccompanimentSettings{};
+    const auto settings =
+        session_.project().accompaniment ? session_.project().accompaniment->settings : AccompanimentSettings{};
     player_.setAccompanimentPlan(activeAccompanimentPlan(), settings);
-    project_.practiceMix = previousMix;
+    session_.project().practiceMix = previousMix;
     auto playbackMix = previousMix;
-    if (project_.accompaniment &&
-        project_.accompaniment->melodyFingerprint != accompanimentFingerprint(project_.score))
+    if (session_.project().accompaniment &&
+        session_.project().accompaniment->melodyFingerprint != accompanimentFingerprint(session_.project().score))
         playbackMix.accompanimentEnabled = false;
     player_.setPracticeMix(playbackMix);
     if (restoreOriginal && playbackSource_)
@@ -267,9 +270,9 @@ void MainWindow::cancelAccompanimentPreview()
 }
 void MainWindow::updatePracticeMix()
 {
-    if (loading_ || audioLoading_ || !melodyEnabled_)
+    if (session_.loading() || audioLoading_ || !melodyEnabled_)
         return;
-    const auto &currentMix = auditionArrangement_ ? auditionMix_ : project_.practiceMix;
+    const auto &currentMix = auditionArrangement_ ? auditionMix_ : session_.project().practiceMix;
     const double melodyVolume = playbackSource_ && playbackSource_->currentData().toInt() > 0
                                     ? currentMix.melodyVolume
                                     : volume_->value() / 100.0;
@@ -279,12 +282,12 @@ void MainWindow::updatePracticeMix()
         auditionMix_ = mix;
     else
     {
-        project_.practiceMix = mix;
-        markModified();
+        session_.project().practiceMix = mix;
+        session_.markModified();
     }
-    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : project_.accompaniment;
-    if (!project_.staffPerformance &&
-        (!arrangement || arrangement->melodyFingerprint != accompanimentFingerprint(project_.score)))
+    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : session_.project().accompaniment;
+    if (!session_.project().staffPerformance &&
+        (!arrangement || arrangement->melodyFingerprint != accompanimentFingerprint(session_.project().score)))
         mix.accompanimentEnabled = false;
     if (!player_.setPracticeMix(mix))
         setStatusMessage(player_.errorString());
@@ -293,53 +296,56 @@ void MainWindow::refreshPracticeControls()
 {
     if (!melodyEnabled_)
         return;
-    const auto &mix = auditionArrangement_ ? auditionMix_ : project_.practiceMix;
+    const auto &mix = auditionArrangement_ ? auditionMix_ : session_.project().practiceMix;
     const QSignalBlocker melodyBlock(melodyEnabled_), accompanimentBlock(accompanimentEnabled_),
         melodyVolumeBlock(volume_), accompanimentVolumeBlock(accompanimentVolume_),
         patternBlock(accompanimentPattern_);
     melodyEnabled_->setChecked(mix.melodyEnabled);
-    accompanimentEnabled_->setChecked(!project_.numberedComposition && mix.accompanimentEnabled);
+    accompanimentEnabled_->setChecked(!session_.project().numberedComposition && mix.accompanimentEnabled);
     if (!playbackSource_ || playbackSource_->currentData().toInt() == 0)
         volume_->setValue(int(mix.melodyVolume * 100));
     accompanimentVolume_->setValue(int(mix.accompanimentVolume * 100));
     if (auto *percent = findChild<QLabel *>("outputVolumePercent"))
         percent->setText(trText("ui.format.percent").arg(volume_->value()));
-    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : project_.accompaniment;
+    const auto &arrangement = auditionArrangement_ ? auditionArrangement_ : session_.project().accompaniment;
     if (arrangement)
         accompanimentPattern_->setCurrentIndex(
             accompanimentPattern_->findData(int(arrangement->settings.pattern)));
-    const bool stale = arrangement && arrangement->melodyFingerprint != accompanimentFingerprint(project_.score);
-    accompanimentPattern_->setEnabled(!project_.staffPerformance && !project_.numberedComposition &&
-                                      !auditionArrangement_);
-    accompanimentEnabled_->setEnabled(!project_.numberedComposition &&
-                                      (project_.staffPerformance || (arrangement.has_value() && !stale)));
-    accompanimentVolume_->setEnabled(!project_.numberedComposition);
+    const bool stale =
+        arrangement && arrangement->melodyFingerprint != accompanimentFingerprint(session_.project().score);
+    accompanimentPattern_->setEnabled(!session_.project().staffPerformance &&
+                                      !session_.project().numberedComposition && !auditionArrangement_);
+    accompanimentEnabled_->setEnabled(
+        !session_.project().numberedComposition &&
+        (session_.project().staffPerformance || (arrangement.has_value() && !stale)));
+    accompanimentVolume_->setEnabled(!session_.project().numberedComposition);
     bindText(melodyEnabled_,
-             project_.staffPerformance ? "ui.staff.primary_parts" : "ui.accompaniment.melody_enabled");
-    bindText(accompanimentEnabled_,
-             project_.staffPerformance ? "ui.staff.other_parts" : "ui.accompaniment.accompaniment_enabled");
+             session_.project().staffPerformance ? "ui.staff.primary_parts" : "ui.accompaniment.melody_enabled");
+    bindText(accompanimentEnabled_, session_.project().staffPerformance
+                                        ? "ui.staff.other_parts"
+                                        : "ui.accompaniment.accompaniment_enabled");
     if (auto *generate = findChild<QPushButton *>("generateAccompaniment"))
-        generate->setEnabled(!project_.staffPerformance && !project_.numberedComposition);
+        generate->setEnabled(!session_.project().staffPerformance && !session_.project().numberedComposition);
     if (auto *generate = findChild<QPushButton *>("quickGenerateAccompaniment"))
-        generate->setEnabled(!project_.staffPerformance && !project_.numberedComposition);
+        generate->setEnabled(!session_.project().staffPerformance && !session_.project().numberedComposition);
     if (auto *action = findChild<QAction *>("menuGenerateAccompaniment"))
-        action->setEnabled(!project_.staffPerformance && !project_.numberedComposition);
-    accompanimentState_->setText(trText(project_.staffPerformance ? "ui.staff.original_parts"
-                                        : stale                   ? "ui.accompaniment.stale_confirmed"
-                                        : auditionArrangement_    ? "ui.accompaniment.auditioning"
-                                        : project_.accompaniment  ? "ui.accompaniment.confirmed"
-                                                                  : "ui.accompaniment.not_generated"));
+        action->setEnabled(!session_.project().staffPerformance && !session_.project().numberedComposition);
+    accompanimentState_->setText(trText(session_.project().staffPerformance ? "ui.staff.original_parts"
+                                        : stale                             ? "ui.accompaniment.stale_confirmed"
+                                        : auditionArrangement_              ? "ui.accompaniment.auditioning"
+                                        : session_.project().accompaniment  ? "ui.accompaniment.confirmed"
+                                                                            : "ui.accompaniment.not_generated"));
 }
 void MainWindow::changeAccompanimentPattern()
 {
-    if (loading_ || audioLoading_ || auditionArrangement_ || !project_.accompaniment ||
-        project_.numberedComposition)
+    if (session_.loading() || audioLoading_ || auditionArrangement_ || !session_.project().accompaniment ||
+        session_.project().numberedComposition)
         return;
-    auto changed = *project_.accompaniment;
+    auto changed = *session_.project().accompaniment;
     changed.settings.pattern = AccompanimentPattern(accompanimentPattern_->currentData().toInt());
-    if (changed.melodyFingerprint == accompanimentFingerprint(project_.score))
+    if (changed.melodyFingerprint == accompanimentFingerprint(session_.project().score))
     {
-        const auto plan = buildAccompanimentPlan(project_.score, timeline_, changed);
+        const auto plan = buildAccompanimentPlan(session_.project().score, timeline(), changed);
         if (!plan.valid() || !player_.setAccompanimentPlan(plan, changed.settings))
         {
             setStatusMessage(player_.errorString());
@@ -347,8 +353,8 @@ void MainWindow::changeAccompanimentPattern()
             return;
         }
     }
-    project_.accompaniment = std::move(changed);
-    markModified();
+    session_.project().accompaniment = std::move(changed);
+    session_.markModified();
     refreshPracticeControls();
 }
 } // namespace singlilt

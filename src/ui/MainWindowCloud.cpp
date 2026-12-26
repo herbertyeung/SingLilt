@@ -205,10 +205,11 @@ void MainWindow::applyCloudResult()
         candidate.staffMinor = result->staffMinor;
     }
     const auto debugText = result->debugText;
-    QMessageBox confirmation(QMessageBox::Question, trText("ui.cloud.replace_title"),
-                             trText("ui.cloud.replace_message")
-                                 .arg(QString::fromStdString(project_.score.title), cloudTask_.sourceLabel()),
-                             QMessageBox::Yes | QMessageBox::No, cloudPreview_);
+    QMessageBox confirmation(
+        QMessageBox::Question, trText("ui.cloud.replace_title"),
+        trText("ui.cloud.replace_message")
+            .arg(QString::fromStdString(session_.project().score.title), cloudTask_.sourceLabel()),
+        QMessageBox::Yes | QMessageBox::No, cloudPreview_);
     confirmation.setObjectName("cloudReplaceConfirmation");
     confirmation.setTextFormat(Qt::PlainText);
     confirmation.setDefaultButton(QMessageBox::No);

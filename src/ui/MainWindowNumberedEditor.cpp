@@ -74,15 +74,17 @@ bool MainWindow::numberedEditorActive() const
 {
     return correctionMode_ &&
            ((numberedImageReflow_ && canReflowNumberedImage()) ||
-            (project_.generatedNotation && project_.score.editorMinimumBars > 0 && !project_.staffPerformance &&
-             !project_.audioSource && project_.notationStyle == NotationStyle::Numbered));
+            (session_.project().generatedNotation && session_.project().score.editorMinimumBars > 0 &&
+             !session_.project().staffPerformance && !session_.project().audioSource &&
+             session_.project().notationStyle == NotationStyle::Numbered));
 }
 
 bool MainWindow::canReflowNumberedImage() const
 {
-    return !project_.generatedNotation && !project_.staffImagePlayback && !project_.staffPerformance &&
-           !project_.numberedComposition && project_.notationStyle == NotationStyle::Numbered &&
-           !project_.image.isNull() && (!project_.score.notes.empty() || project_.score.editorMinimumBars > 0);
+    return !session_.project().generatedNotation && !session_.project().staffImagePlayback &&
+           !session_.project().staffPerformance && !session_.project().numberedComposition &&
+           session_.project().notationStyle == NotationStyle::Numbered && !session_.project().image.isNull() &&
+           (!session_.project().score.notes.empty() || session_.project().score.editorMinimumBars > 0);
 }
 
 void MainWindow::setNumberedImageReflow(bool enabled)
@@ -115,7 +117,7 @@ void MainWindow::refreshNumberedImageCanvas()
         try
         {
             // Engraving updates note coordinates. Keep those out of the document and the original image.
-            auto displayScore = project_.score;
+            auto displayScore = session_.project().score;
             const auto measures = displayScore.writtenMeasures.empty() ? std::vector<NumberedMeasureSpan>{}
                                                                        : numberedEditorMeasures(displayScore);
             NumberedScoreLayout layout;
@@ -133,13 +135,13 @@ void MainWindow::refreshNumberedImageCanvas()
     if (numberedImageReflow_)
         numberedLayout_ = {};
     numberedImageReflow_ = false;
-    view_->setScore(project_.image, project_.score, 0, project_.staffImagePlayback);
+    view_->setScore(session_.project().image, session_.project().score, 0, session_.project().staffImagePlayback);
 }
 
 std::vector<NumberedMeasureSpan> MainWindow::numberedEditorMeasures(const Score &score) const
 {
-    if (project_.numberedComposition)
-        return numberedMeasures(score, *project_.numberedComposition);
+    if (session_.project().numberedComposition)
+        return numberedMeasures(score, *session_.project().numberedComposition);
     if (!numberedImageReflow_ || score.writtenMeasures.empty())
         return numberedMeasures(score, {}, numberedDuration(score));
     std::vector<NumberedMeasureSpan> measures;
@@ -175,7 +177,7 @@ void MainWindow::applyNumberedMetadata(Score score)
         return;
     }
     // Applying a pending inspector edit may have changed the selected note.
-    score.notes = project_.score.notes;
+    score.notes = session_.project().score.notes;
     if (!commitNumberedScore(std::move(score), "ui.editor.properties", selected_, false))
         refreshNumberedEditor();
 }
@@ -211,7 +213,7 @@ void MainWindow::createNumberedEditor(QVBoxLayout *layout)
         inputDuration_ = duration;
         if (selected_ >= 0)
         {
-            auto score = project_.score;
+            auto score = session_.project().score;
             score.notes[std::size_t(selected_)].durationTicks = duration;
             commitNumberedScore(std::move(score), "ui.editor.notes", selected_, false);
         }
@@ -256,7 +258,7 @@ void MainWindow::createNumberedEditor(QVBoxLayout *layout)
         if (mods == Qt::NoModifier && (key == Qt::Key_Escape || key == Qt::Key_End))
         {
             if (authored)
-                selectNumberedInput(numberedDuration(project_.score));
+                selectNumberedInput(numberedDuration(session_.project().score));
             else if (resolveNoteDraft())
                 selectNote(-1, false);
             return true;
@@ -296,7 +298,7 @@ void MainWindow::moveNumberedSelection(int key)
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    const int count = int(project_.score.notes.size());
+    const int count = int(session_.project().score.notes.size());
     const bool canAppend = key == Qt::Key_Right && numberedEditorActive();
     if (count == 0 || (canAppend && selected_ < 0))
         return;
@@ -313,10 +315,11 @@ void MainWindow::moveNumberedSelection(int key)
             if (index < 0 || index >= count)
             {
                 if (canAppend)
-                    selectNumberedInput(numberedDuration(project_.score));
+                    selectNumberedInput(numberedDuration(session_.project().score));
                 return;
             }
-        } while (project_.numberedComposition && !project_.score.notes[std::size_t(index)].hasImageAnchor);
+        } while (session_.project().numberedComposition &&
+                 !session_.project().score.notes[std::size_t(index)].hasImageAnchor);
     }
     else
     {
@@ -335,7 +338,7 @@ void MainWindow::editSelectedNumberedPitch(int key)
 {
     if (selected_ < 0 || busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    auto score = project_.score;
+    auto score = session_.project().score;
     auto &note = score.notes[std::size_t(selected_)];
     if (key == Qt::Key_Up || key == Qt::Key_Down)
     {
@@ -367,29 +370,33 @@ void MainWindow::refreshNumberedEditor()
 {
     if (!editorToolbar_ || !scoreProperties_ || !keyboardHost_)
         return;
-    const bool authored = project_.generatedNotation && project_.score.editorMinimumBars > 0 &&
-                          !project_.staffPerformance && !project_.audioSource &&
-                          project_.notationStyle == NotationStyle::Numbered;
+    const bool authored = session_.project().generatedNotation && session_.project().score.editorMinimumBars > 0 &&
+                          !session_.project().staffPerformance && !session_.project().audioSource &&
+                          session_.project().notationStyle == NotationStyle::Numbered;
     workspaceHeader_->setAuthoring(authored || numberedImageReflow_);
     scoreContextToolbar_->setVisible(!authored && correctionMode_);
-    tempo_->parentWidget()->setVisible(project_.notationStyle == NotationStyle::Numbered &&
-                                       !project_.score.notes.empty() && !project_.staffImagePlayback &&
-                                       !project_.processing.value("tempoNeedsConfirmation").toBool());
+    tempo_->parentWidget()->setVisible(session_.project().notationStyle == NotationStyle::Numbered &&
+                                       !session_.project().score.notes.empty() &&
+                                       !session_.project().staffImagePlayback &&
+                                       !session_.project().processing.value("tempoNeedsConfirmation").toBool());
     const QSignalBlocker tempoBlock(tempo_);
-    tempo_->setValue(project_.score.bpm);
-    staffEditToolbar_->setVisible(correctionMode_ && project_.staffImagePlayback && project_.staffPerformance);
+    tempo_->setValue(session_.project().score.bpm);
+    staffEditToolbar_->setVisible(correctionMode_ && session_.project().staffImagePlayback &&
+                                  session_.project().staffPerformance);
     const bool active = numberedEditorActive();
     if (auto *entry = findChild<QAction *>("menuPianoStepEntry"))
         entry->setEnabled(active || (correctionMode_ && canReflowNumberedImage()));
     for (const auto *name : {"menuInsertNoteBefore", "menuInsertNoteAfter"})
         if (auto *action = findChild<QAction *>(name))
-            action->setEnabled(active && selected_ >= 0 && project_.score.writtenMeasures.empty() &&
-                               project_.score.keyChanges.empty());
+            action->setEnabled(active && selected_ >= 0 && session_.project().score.writtenMeasures.empty() &&
+                               session_.project().score.keyChanges.empty());
     if (auto *pickup = findChild<QAction *>("menuNumberedPickup"))
-        pickup->setEnabled(active && !project_.numberedComposition && project_.score.writtenMeasures.empty());
+        pickup->setEnabled(active && !session_.project().numberedComposition &&
+                           session_.project().score.writtenMeasures.empty());
     const NumberedComposition single{{{1, trText("ui.editor.voice_name").arg(1).toStdString(), {}}}, 2};
     editorToolbar_->voicePanel()->setComposition(
-        project_.numberedComposition ? *project_.numberedComposition : single, activeNumberedVoice_);
+        session_.project().numberedComposition ? *session_.project().numberedComposition : single,
+        activeNumberedVoice_);
     const bool entering = active && editorToolbar_->isHidden();
     editorToolbar_->setVisible(active);
     editorToolbar_->setImageEditing(numberedImageReflow_);
@@ -402,31 +409,31 @@ void MainWindow::refreshNumberedEditor()
     if (authored || canReflowNumberedImage())
     {
         QSignalBlocker keyBlock(key_), topBlock(meterTop_), bottomBlock(meterBottom_);
-        key_->setCurrentIndex(key_->findData(project_.score.tonic));
-        meterTop_->setValue(project_.score.beatsPerBar);
-        meterBottom_->setCurrentIndex(meterBottom_->findData(project_.score.beatUnit));
+        key_->setCurrentIndex(key_->findData(session_.project().score.tonic));
+        meterTop_->setValue(session_.project().score.beatsPerBar);
+        meterBottom_->setCurrentIndex(meterBottom_->findData(session_.project().score.beatUnit));
     }
     if (active)
     {
         inspectorScroll_->setVisible(findChild<QPushButton *>("editorPropertiesToggle")->isChecked());
-        scoreProperties_->setScore(project_.score);
+        scoreProperties_->setScore(session_.project().score);
         editorToolbar_->retranslate();
-        const auto end = numberedDuration(project_.score);
-        const auto measures = numberedEditorMeasures(project_.score);
+        const auto end = numberedDuration(session_.project().score);
+        const auto measures = numberedEditorMeasures(session_.project().score);
         const auto requested = std::max(end, numberedInputTick_);
         numberedInputTick_ = end;
         for (const auto &slot : numberedLayout_.slots)
             if ((slot.voiceId == 0 || slot.voiceId == activeNumberedVoice_) && slot.tick >= end &&
                 slot.tick <= requested)
                 numberedInputTick_ = std::max(numberedInputTick_, slot.tick);
-        const int bar = numberedEditorBar(project_.score, measures);
+        const int bar = numberedEditorBar(session_.project().score, measures);
         const auto &measure = measures[std::size_t(bar)];
         const auto barTicks = measure.end - measure.start;
         const auto used = std::clamp<std::int64_t>(end - measure.start, 0, barTicks);
         editorToolbar_->setPosition(bar, double(used) / TicksPerQuarter, double(barTicks) / TicksPerQuarter,
                                     selected_ < 0 && end >= measures.back().end);
-        const Note *selected = selected_ >= 0 && selected_ < int(project_.score.notes.size())
-                                   ? &project_.score.notes[std::size_t(selected_)]
+        const Note *selected = selected_ >= 0 && selected_ < int(session_.project().score.notes.size())
+                                   ? &session_.project().score.notes[std::size_t(selected_)]
                                    : nullptr;
         const int duration = selected ? selected->durationTicks : inputDuration_;
         const bool dotted = duration == 1440 || duration == 720 || duration == 360 || duration == 180 ||
@@ -461,10 +468,9 @@ void MainWindow::refreshNumberedEditor()
     }
     view_->setNumberedEditor(
         numberedLayout_, selected_ < 0 ? numberedInputTick_ : -1, active, activeNumberedVoice_,
-        selected_ < 0 && numberedDuration(project_.score) > 0 &&
+        selected_ < 0 && numberedDuration(session_.project().score) > 0 &&
             std::none_of(numberedLayout_.slots.begin(), numberedLayout_.slots.end(),
-                         [this](const auto &slot)
-                         {
+                         [this](const auto &slot) {
                              return (slot.voiceId == 0 || slot.voiceId == activeNumberedVoice_) &&
                                     slot.tick == numberedInputTick_;
                          }));
@@ -473,12 +479,12 @@ void MainWindow::refreshNumberedEditor()
 bool MainWindow::commitNumberedScore(Score score, const char *key, int selection, bool resolveDraft)
 {
     const bool imageScore = canReflowNumberedImage();
-    if ((!numberedEditorActive() && !project_.numberedComposition && !imageScore) || busy_ || audioLoading_ ||
-        notePreviewLoading_ || (resolveDraft && !resolveNoteDraft()))
+    if ((!numberedEditorActive() && !session_.project().numberedComposition && !imageScore) || busy_ ||
+        audioLoading_ || notePreviewLoading_ || (resolveDraft && !resolveNoteDraft()))
         return false;
     if (imageScore)
     {
-        if (score == project_.score)
+        if (score == session_.project().score)
             return true;
         if (score.notes.empty())
             score.editorMinimumBars = std::max(1, score.editorMinimumBars);
@@ -489,9 +495,9 @@ bool MainWindow::commitNumberedScore(Score score, const char *key, int selection
             return false;
         }
         auto before = materialState();
-        before.numberedScore = project_.score;
-        project_.score = std::move(score);
-        selected_ = selection >= 0 && selection < int(project_.score.notes.size()) ? selection : -1;
+        before.numberedScore = session_.project().score;
+        session_.project().score = std::move(score);
+        selected_ = selection >= 0 && selection < int(session_.project().score.notes.size()) ? selection : -1;
         commitMaterialEdit(before, key);
         rebuild(true);
         loadingNote_ = true;
@@ -501,14 +507,14 @@ bool MainWindow::commitNumberedScore(Score score, const char *key, int selection
     }
     const bool marked = std::any_of(score.notes.begin(), score.notes.end(), [](const Note &note)
                                     { return note.dynamicLevel || note.accent || note.staccato; });
-    if (project_.numberedComposition || marked)
+    if (session_.project().numberedComposition || marked)
     {
         auto composition = currentNumberedComposition();
         numberedVoice(composition, activeNumberedVoice_).notes = score.notes;
         return commitNumberedComposition(std::move(score), std::move(composition), activeNumberedVoice_, selection,
                                          key);
     }
-    if (score == project_.score)
+    if (score == session_.project().score)
         return true;
     NumberedScoreLayout layout;
     QImage image;
@@ -522,16 +528,16 @@ bool MainWindow::commitNumberedScore(Score score, const char *key, int selection
     catch (const std::exception &error)
     {
         setStatusMessage(QString::fromUtf8(error.what()));
-        scoreProperties_->setScore(project_.score);
+        scoreProperties_->setScore(session_.project().score);
         refreshNumberedEditor();
         return false;
     }
     auto before = materialState();
-    before.numberedScore = project_.score;
-    project_.score = std::move(score);
-    project_.image = std::move(image);
+    before.numberedScore = session_.project().score;
+    session_.project().score = std::move(score);
+    session_.project().image = std::move(image);
     numberedLayout_ = std::move(layout);
-    selected_ = selection >= 0 && selection < int(project_.score.notes.size()) ? selection : -1;
+    selected_ = selection >= 0 && selection < int(session_.project().score.notes.size()) ? selection : -1;
     commitMaterialEdit(before, key);
     rebuild(true, false);
     loadingNote_ = true;
@@ -560,7 +566,7 @@ void MainWindow::inputNumberedPitch(int degree, int octave, int accidental)
     }
     if (!numberedEditorActive() || !resolveNoteDraft())
         return;
-    auto score = project_.score;
+    auto score = session_.project().score;
     const bool inserting = selected_ < 0;
     if (inserting)
     {
@@ -572,10 +578,10 @@ void MainWindow::inputNumberedPitch(int degree, int octave, int accidental)
         note.dynamicLevel = inputDynamic_;
         note.accent = inputAccent_;
         note.staccato = inputStaccato_;
-        const auto limit =
-            project_.numberedComposition && !project_.numberedComposition->structure.measures.empty()
-                ? std::int64_t(MaximumEditorBars) * MaximumNoteDurationTicks
-                : 0;
+        const auto limit = session_.project().numberedComposition &&
+                                   !session_.project().numberedComposition->structure.measures.empty()
+                               ? std::int64_t(MaximumEditorBars) * MaximumNoteDurationTicks
+                               : 0;
         const bool appended = numberedImageReflow_ ? appendImageEditorNote(score, numberedInputTick_, note)
                                                    : appendNumberedNote(score, numberedInputTick_, note, limit);
         if (!appended)
@@ -594,13 +600,13 @@ void MainWindow::inputNumberedPitch(int degree, int octave, int accidental)
         clearNumberedRestTextAndTies(score, std::size_t(selected_));
     }
     if (commitNumberedScore(std::move(score), "ui.editor.notes", selected_) && inserting)
-        selectNumberedInput(numberedDuration(project_.score));
+        selectNumberedInput(numberedDuration(session_.project().score));
     view_->setFocus();
 }
 
 int MainWindow::numberedInputTonic() const
 {
-    const auto &score = project_.score;
+    const auto &score = session_.project().score;
     const std::size_t index = selected_ < 0 ? score.notes.size() : std::size_t(selected_);
     std::size_t change = 0;
     int tonic = score.tonic;
@@ -616,7 +622,7 @@ int MainWindow::numberedInputTonic() const
         if (note < index)
             tick += score.notes[note].durationTicks;
     }
-    if (const auto &composition = project_.numberedComposition;
+    if (const auto &composition = session_.project().numberedComposition;
         composition && !composition->structure.measures.empty())
     {
         const auto measures = numberedMeasures(score, *composition);
@@ -629,7 +635,7 @@ void MainWindow::inputImageNumberedPitch(int degree, int octave, int accidental)
 {
     if (busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
         return;
-    auto &score = project_.score;
+    auto &score = session_.project().score;
     const auto before = materialState();
     const bool append = selected_ < 0;
     if (append)
@@ -667,7 +673,7 @@ void MainWindow::setNumberedParenthesis(bool opening)
     if (!numberedEditorActive() || selected_ < 0 || busy_ || audioLoading_ || notePreviewLoading_ ||
         !resolveNoteDraft())
         return;
-    auto score = project_.score;
+    auto score = session_.project().score;
     auto &note = score.notes[std::size_t(selected_)];
     auto &mark = opening ? note.openingParenthesis : note.closingParenthesis;
     mark = !mark;
@@ -677,10 +683,11 @@ void MainWindow::setNumberedParenthesis(bool opening)
 
 void MainWindow::editNumberedPickup()
 {
-    if (!numberedEditorActive() || project_.numberedComposition || !project_.score.writtenMeasures.empty() ||
-        busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+    if (!numberedEditorActive() || session_.project().numberedComposition ||
+        !session_.project().score.writtenMeasures.empty() || busy_ || audioLoading_ || notePreviewLoading_ ||
+        !resolveNoteDraft())
         return;
-    auto score = project_.score;
+    auto score = session_.project().score;
     const double beatTicks = TicksPerQuarter * 4.0 / score.beatUnit;
     bool accepted = false;
     const double beats = QInputDialog::getDouble(
@@ -710,7 +717,7 @@ void MainWindow::numberedAction(NumberedEditAction action)
     }
     if (action == Action::MeasureProperties || action == Action::MeasureRepeat)
     {
-        if (!numberedImageReflow_ && numberedPickupTicks(project_.score) == 0)
+        if (!numberedImageReflow_ && numberedPickupTicks(session_.project().score) == 0)
             editNumberedStructure(action == Action::MeasureRepeat);
         else
             setStatus("ui.editor.structure_unavailable");
@@ -718,7 +725,7 @@ void MainWindow::numberedAction(NumberedEditAction action)
     }
     if (action == Action::Append)
     {
-        selectNumberedInput(numberedDuration(project_.score));
+        selectNumberedInput(numberedDuration(session_.project().score));
         return;
     }
     if (action == Action::Lyrics)
@@ -737,7 +744,7 @@ void MainWindow::numberedAction(NumberedEditAction action)
         refreshNumberedEditor();
         return;
     }
-    auto score = project_.score;
+    auto score = session_.project().score;
     int selection = selected_;
     const auto measures = numberedEditorMeasures(score);
     const int currentBar = numberedEditorBar(score, measures);
@@ -780,10 +787,10 @@ void MainWindow::numberedAction(NumberedEditAction action)
 
     if (action == Action::AddBars)
     {
-        score.editorMinimumBars =
-            (project_.numberedComposition ? compositionBars(score, *project_.numberedComposition)
-                                          : numberedBarCount(score)) +
-            4;
+        score.editorMinimumBars = (session_.project().numberedComposition
+                                       ? compositionBars(score, *session_.project().numberedComposition)
+                                       : numberedBarCount(score)) +
+                                  4;
         if (score.editorMinimumBars > MaximumEditorBars)
         {
             setStatus("ui.editor.bar_limit");
@@ -795,11 +802,11 @@ void MainWindow::numberedAction(NumberedEditAction action)
         int bar = currentBar;
         if (action == Action::InsertBarAfter)
             ++bar;
-        if (project_.numberedComposition)
+        if (session_.project().numberedComposition)
         {
             try
             {
-                auto composition = *project_.numberedComposition;
+                auto composition = *session_.project().numberedComposition;
                 editCompositionMeasure(score, composition, bar, action == Action::DeleteBar);
                 score.notes = numberedVoice(composition, activeNumberedVoice_).notes;
                 commitNumberedComposition(std::move(score), std::move(composition), activeNumberedVoice_, -1,
@@ -946,8 +953,8 @@ void MainWindow::editNumberedLyrics()
         return tokens;
     };
     std::vector<std::size_t> targets;
-    for (std::size_t i = std::size_t(selected_); i < project_.score.notes.size(); ++i)
-        if (project_.score.notes[i].degree != 0)
+    for (std::size_t i = std::size_t(selected_); i < session_.project().score.notes.size(); ++i)
+        if (session_.project().score.notes[i].degree != 0)
             targets.push_back(i);
     auto update = [&]
     {
@@ -962,7 +969,7 @@ void MainWindow::editNumberedLyrics()
     if (dialog.exec() != QDialog::Accepted)
         return;
     const auto tokens = parse();
-    auto score = project_.score;
+    auto score = session_.project().score;
     for (qsizetype i = 0; i < tokens.size(); ++i)
     {
         auto &note = score.notes[targets[std::size_t(i)]];

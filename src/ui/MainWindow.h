@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 #pragma once
+#include "NotationRenderer.h"
+#include "application/ProjectSession.h"
 #include "audio/OriginalAudioPlayer.h"
 #include "audio/PlaybackEngine.h"
 #include "domain/AccompanimentTimeline.h"
@@ -12,8 +14,6 @@
 #include "recognition/CloudRecognizer.h"
 #include "recognition/LocalStaffRecognitionTask.h"
 #include "settings/AppSettings.h"
-#include "storage/ProjectStore.h"
-#include "NotationRenderer.h"
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QPointer>
@@ -38,7 +38,6 @@ class QCommandLineParser;
 class QAction;
 class QMenu;
 class QTimer;
-class QLockFile;
 class QTabWidget;
 class QStackedWidget;
 namespace singlilt
@@ -62,6 +61,10 @@ class MainWindow : public QMainWindow
   public:
     MainWindow(LanguageManager &languageManager, ThemeManager &themes, QWidget *parent = nullptr);
     ~MainWindow() override;
+    ProjectSession &session()
+    {
+        return session_;
+    }
     void openFile(const QString &path);
     void importMusicXml(const QString &path, int trackIndex = -1);
     void importStaffImage(const QString &path);
@@ -90,16 +93,16 @@ class MainWindow : public QMainWindow
     }
     const Project &project() const
     {
-        return project_;
+        return session_.project();
     }
     const Timeline &timeline() const
     {
-        return timeline_;
+        return session_.timeline();
     }
     ProjectPracticeSettings currentProjectPractice() const;
     bool hasUnsavedChanges() const
     {
-        return dirty_;
+        return session_.dirty();
     }
     bool isRecognizing() const
     {
@@ -206,13 +209,7 @@ class MainWindow : public QMainWindow
     void refreshStaffNoteInspector();
     void previewStaffInspectorNote(const StaffPerformanceNote &before, const StaffPerformanceNote &note);
     void auditionStaffNote(const StaffPerformanceNote &note);
-    void scheduleStaffEditRecovery();
-    bool saveStaffEditRecoverySnapshot();
     void recoverStaffEdits();
-    void scheduleNumberedDraft();
-    void saveNumberedDraft();
-    bool writeNumberedDraft(Project snapshot);
-    bool clearNumberedDraft();
     void recoverNumberedDraft();
     void createHeader(QVBoxLayout *layout);
     void createMenus();
@@ -318,15 +315,13 @@ class MainWindow : public QMainWindow
     void setCorrectionMode(bool correction);
     void refreshReviewStatus();
     void nextUncertainNote();
-    void markModified();
     void refreshProjectIdentity();
     void refreshSourceControls();
     void rememberProject(const QString &path);
     void refreshRecentProjects();
     LanguageManager &languageManager_;
     ThemeManager &themes_;
-    Project project_;
-    Timeline timeline_;
+    ProjectSession session_;
     PlaybackEngine player_;
     OriginalAudioPlayer originalAudio_;
     AudioTranscriptionTask audioTask_;
@@ -354,21 +349,12 @@ class MainWindow : public QMainWindow
     QFutureWatcher<bool> audioWatcher_;
     QImage pendingImage_;
     QImage localStaffOriginalImage_;
-    QString projectPath_;
-    QTimer *staffRecoveryTimer_ = nullptr;
-    QString staffRecoverySession_;
-    QString staffRecoveryPath_;
-    bool staffRecoveryPending_ = false;
-    QTimer *numberedDraftTimer_ = nullptr;
-    QString numberedDraftPath_;
-    std::unique_ptr<QLockFile> numberedDraftLock_;
     QString debugText_;
     int selected_ = -1;
     int selectedStaffNote_ = -1;
     int playingNote_ = -1;
     int playingVerse_ = -1;
-    bool loading_ = false, dirty_ = false, busy_ = false;
-    bool nonMaterialDirty_ = false;
+    bool busy_ = false;
     bool loadingNote_ = false;
     bool correctionMode_ = false;
     QUndoStack materialUndo_;

@@ -119,6 +119,7 @@ class AccompanimentProbe final : public QObject
             Project fixture = makePracticeScore();
             fixture.score.title = "P0 transport fixture";
             fixture.score.bpm = 120;
+            fixture.score.versePrograms = {0, 4};
             fixture.score.notes.clear();
             fixture.score.repeats = {{0, 2, 2, -1}};
             for (int i = 0; i < 8; ++i)

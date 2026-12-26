@@ -130,7 +130,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 };
                 check("Launch opens a clean, editable four-bar numbered project",
                       window.numberedEditorActive() && !window.hasUnsavedChanges() && window.view_->hasFocus() &&
-                          window.project_.score.notes.empty() && window.numberedLayout_.slots.size() == 16 &&
+                          window.project().score.notes.empty() && window.numberedLayout_.slots.size() == 16 &&
                           !window.play_->isEnabled());
                 check("Launch gives the score the full width and keeps practice in the menu",
                       window.inspectorScroll_->isHidden() && window.keyboardHost_->isHidden() &&
@@ -140,14 +140,14 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 check("Startup screenshot", window.grab().save(folder + "/startup-editor.png"));
                 key(Qt::Key_1);
                 check("First numeric key adds a note and enables ordinary playback without switching",
-                      window.project_.score.notes.size() == 1 && window.play_->isEnabled() &&
+                      window.project().score.notes.size() == 1 && window.play_->isEnabled() &&
                           window.numberedEditorActive() && window.hasUnsavedChanges() &&
                           window.findChild<QWidget *>("practiceTransportControls")->isHidden() &&
                           window.findChild<QAction *>("menuPracticeMode")->isEnabled());
                 trigger("menuUndo");
                 check("Undo restores the untouched startup document",
-                      !window.hasUnsavedChanges() && window.project_.score.notes.empty());
-                const auto original = scoreToJson(window.project_.score);
+                      !window.hasUnsavedChanges() && window.project().score.notes.empty());
+                const auto original = scoreToJson(window.project().score);
                 QTimer::singleShot(0, &window,
                                    []
                                    {
@@ -156,7 +156,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                                            dialog->reject();
                                    });
                 window.findChild<QAction *>("menuNew")->trigger();
-                check("Cancel new leaves current score intact", original == scoreToJson(window.project_.score));
+                check("Cancel new leaves current score intact", original == scoreToJson(window.project().score));
                 QTimer::singleShot(
                     0, &window,
                     [&folder, &check]
@@ -183,9 +183,9 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                         dialog->accept();
                     });
                 window.findChild<QAction *>("menuNew")->trigger();
-                check("New creates four empty bars at 120 BPM", window.project_.score.notes.empty() &&
-                                                                    window.project_.score.editorMinimumBars == 4 &&
-                                                                    window.project_.score.bpm == 120);
+                check("New creates four empty bars at 120 BPM",
+                      window.project().score.notes.empty() && window.project().score.editorMinimumBars == 4 &&
+                          window.project().score.bpm == 120);
                 check("Empty score has 16 input slots", window.numberedLayout_.slots.size() == 16);
                 check("New activates authoring workspace", window.numberedEditorActive());
                 check("Header owns shared undo and redo actions",
@@ -208,21 +208,21 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 key(Qt::Key_2);
                 key(Qt::Key_3);
                 check("Numeric entry advances without overwriting",
-                      window.project_.score.notes.size() == 3 && window.project_.score.notes.back().degree == 3);
+                      window.project().score.notes.size() == 3 && window.project().score.notes.back().degree == 3);
                 click("editorDuration240");
                 key(Qt::Key_4);
-                check("Duration applies to new notes", window.project_.score.notes.back().durationTicks == 240);
+                check("Duration applies to new notes", window.project().score.notes.back().durationTicks == 240);
                 click("editorKeyboardToggle");
                 click("editorPropertiesToggle");
                 window.selectNote(0, false);
                 click("piano_1_5_1");
-                check("Piano changes selected pitch", window.project_.score.notes[0].degree == 5 &&
-                                                          window.project_.score.notes[0].octave == 1 &&
-                                                          window.project_.score.notes[0].accidental == 1);
+                check("Piano changes selected pitch", window.project().score.notes[0].degree == 5 &&
+                                                          window.project().score.notes[0].octave == 1 &&
+                                                          window.project().score.notes[0].accidental == 1);
                 click("editorUndo");
-                check("Undo restores pitch", window.project_.score.notes[0].degree == 1);
+                check("Undo restores pitch", window.project().score.notes[0].degree == 1);
                 click("editorRedo");
-                check("Redo restores pitch", window.project_.score.notes[0].degree == 5);
+                check("Redo restores pitch", window.project().score.notes[0].degree == 5);
                 QTimer::singleShot(
                     0, &window,
                     [&folder]
@@ -236,37 +236,38 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
                     });
                 click("editorLyrics");
-                check("Lyrics grouping blank and extension", window.project_.score.notes[0].lyric == "春风" &&
-                                                                 window.project_.score.notes[1].lyric.empty() &&
-                                                                 window.project_.score.notes[2].lyric == "—" &&
-                                                                 window.project_.score.notes[3].lyric == "来");
+                check("Lyrics grouping blank and extension", window.project().score.notes[0].lyric == "春风" &&
+                                                                 window.project().score.notes[1].lyric.empty() &&
+                                                                 window.project().score.notes[2].lyric == "—" &&
+                                                                 window.project().score.notes[3].lyric == "来");
                 auto *title = window.findChild<QLineEdit *>("editorTitle");
                 title->setText(QStringLiteral("春日新作"));
                 QMetaObject::invokeMethod(title, "editingFinished");
-                check("Properties edit reaches score", window.project_.score.title == "春日新作");
-                const auto countBefore = window.project_.score.notes.size();
+                check("Properties edit reaches score", window.project().score.title == "春日新作");
+                const auto countBefore = window.project().score.notes.size();
                 QKeyEvent textKey(QEvent::KeyPress, Qt::Key_7, Qt::NoModifier, "7");
                 QApplication::sendEvent(title, &textKey);
-                check("Text input does not enter a note", window.project_.score.notes.size() == countBefore);
+                check("Text input does not enter a note", window.project().score.notes.size() == countBefore);
                 title->setText(QStringLiteral("春日新作"));
                 click("editorAddBars");
-                check("Add four measures", numberedBarCount(window.project_.score) == 8);
+                check("Add four measures", numberedBarCount(window.project().score) == 8);
                 click("editorUndo");
-                check("Undo restores blank layout", numberedBarCount(window.project_.score) == 4);
+                check("Undo restores blank layout", numberedBarCount(window.project().score) == 4);
                 window.selectNumberedInput(1920);
                 key(Qt::Key_6);
-                check("Skipped beats become rests", numberedDuration(window.project_.score) == 2160 &&
-                                                        window.project_.score.notes[4].degree == 0);
+                check("Skipped beats become rests", numberedDuration(window.project().score) == 2160 &&
+                                                        window.project().score.notes[4].degree == 0);
                 window.selectNote(0, false);
                 click("editorBarBefore");
-                check("Measure insertion shifts melody", window.project_.score.notes[0].degree == 0 &&
-                                                             window.project_.score.notes[0].durationTicks == 1920);
+                check("Measure insertion shifts melody",
+                      window.project().score.notes[0].degree == 0 &&
+                          window.project().score.notes[0].durationTicks == 1920);
                 click("editorUndo");
                 const auto path = folder + "/roundtrip.jpp";
-                saveProject(path, window.project_);
+                saveProject(path, window.project());
                 const auto loaded = loadProject(path);
                 check("Save reopen preserves metadata and notes",
-                      scoreToJson(loaded.score) == scoreToJson(window.project_.score));
+                      scoreToJson(loaded.score) == scoreToJson(window.project().score));
                 auto invalid = scoreToJson(loaded.score);
                 invalid.insert("editorMinimumBars", -1);
                 bool rejected = false;
@@ -311,9 +312,9 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                       window.workspaceHeader_->isVisible() && window.editorToolbar_->isHidden() &&
                           window.scoreContextToolbar_->isHidden() && window.keyboardHost_->isHidden() &&
                           window.findChild<QToolButton *>("editorSave")->isVisible());
-                const auto previewScore = scoreToJson(window.project_.score);
+                const auto previewScore = scoreToJson(window.project().score);
                 key(Qt::Key_5);
-                check("Preview blocks score entry", scoreToJson(window.project_.score) == previewScore);
+                check("Preview blocks score entry", scoreToJson(window.project().score) == previewScore);
                 check("Preview screenshot", window.grab().save(folder + "/preview.png"));
                 trigger("menuCorrectionMode");
                 check("Return to editor restores tools",
@@ -324,7 +325,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.themes_.setMode(ThemeMode::Dark);
                 QApplication::processEvents();
                 check("Dark editor screenshot", window.grab().save(folder + "/editor-dark.png"));
-                const auto materialBeforeZoom = scoreToJson(window.project_.score);
+                const auto materialBeforeZoom = scoreToJson(window.project().score);
                 const bool dirtyBeforeZoom = window.hasUnsavedChanges();
                 auto *zoom = window.findChild<QDoubleSpinBox *>("scoreZoomPercent");
                 zoom->setValue(200);
@@ -373,7 +374,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 QKeyEvent resetKey(QEvent::KeyPress, Qt::Key_0, Qt::ControlModifier);
                 QApplication::sendEvent(window.view_, &resetKey);
                 check("Focused Ctrl-zero resets scale without entering rest",
-                      window.view_->zoom() == 1 && scoreToJson(window.project_.score) == materialBeforeZoom);
+                      window.view_->zoom() == 1 && scoreToJson(window.project().score) == materialBeforeZoom);
                 zoom->setValue(175);
                 trigger("menuPracticeMode");
                 QApplication::processEvents();
@@ -404,7 +405,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.resize(1320, 940);
                 QApplication::processEvents();
                 check("Zoom does not dirty or mutate score",
-                      scoreToJson(window.project_.score) == materialBeforeZoom &&
+                      scoreToJson(window.project().score) == materialBeforeZoom &&
                           window.hasUnsavedChanges() == dirtyBeforeZoom);
                 zoom->setValue(100);
                 window.view_->horizontalScrollBar()->setValue(window.view_->horizontalScrollBar()->minimum());
@@ -460,8 +461,8 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.selectNote(0, false);
                 click("editorDeleteNote");
                 check("Last note deletion restores empty slots",
-                      window.project_.score.notes.empty() && window.numberedLayout_.slots.size() == 16);
-                saveProject(folder + "/empty.jpp", window.project_);
+                      window.project().score.notes.empty() && window.numberedLayout_.slots.size() == 16);
+                saveProject(folder + "/empty.jpp", window.project());
                 check("Empty project roundtrip", loadProject(folder + "/empty.jpp").score.notes.empty());
                 Project poly;
                 poly.generatedNotation = true;
@@ -474,26 +475,26 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.view_->setZoom(.6);
                 click("voiceAdd");
                 check("Add voice creates authoritative composition",
-                      window.project_.numberedComposition &&
-                          window.project_.numberedComposition->voices.size() == 2 &&
-                          window.activeNumberedVoice_ == 2 && window.project_.score.notes.empty());
+                      window.project().numberedComposition &&
+                          window.project().numberedComposition->voices.size() == 2 &&
+                          window.activeNumberedVoice_ == 2 && window.project().score.notes.empty());
                 click("editorUndo");
                 check("Undo first voice addition restores legacy document",
-                      !window.project_.numberedComposition && window.project_.score.notes.size() == 2);
+                      !window.project().numberedComposition && window.project().score.notes.size() == 2);
                 click("editorRedo");
-                check("Redo voice addition restores empty input origin", window.project_.numberedComposition &&
+                check("Redo voice addition restores empty input origin", window.project().numberedComposition &&
                                                                              window.activeNumberedVoice_ == 2 &&
                                                                              window.numberedInputTick_ == 0);
                 key(Qt::Key_5);
                 key(Qt::Key_6);
                 check("Entry targets only the selected voice",
-                      numberedVoice(*window.project_.numberedComposition, 1).notes[0].degree == 1 &&
-                          numberedVoice(*window.project_.numberedComposition, 2).notes[0].degree == 5);
+                      numberedVoice(*window.project().numberedComposition, 1).notes[0].degree == 1 &&
+                          numberedVoice(*window.project().numberedComposition, 2).notes[0].degree == 5);
                 window.selectNote(0, false);
                 window.findChild<QComboBox *>("numberedDynamics")->setCurrentIndex(2);
                 click("editorAccent");
                 click("editorStaccato");
-                const auto marked = numberedVoice(*window.project_.numberedComposition, 2).notes[0];
+                const auto marked = numberedVoice(*window.project().numberedComposition, 2).notes[0];
                 check("Mark tools update selected note",
                       marked.dynamicLevel == 2 && marked.accent && marked.staccato);
                 const auto plan = window.activeAccompanimentPlan();
@@ -505,8 +506,8 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 auto *voices = window.findChild<QComboBox *>("numberedVoiceSelector");
                 voices->setCurrentIndex(voices->findData(1));
                 check("Voice switch restores its own notes and preserves zoom",
-                      window.project_.score.notes[0].degree == 1 && std::abs(window.view_->zoom() - .6) < 1e-6);
-                const auto &composition = *window.project_.numberedComposition;
+                      window.project().score.notes[0].degree == 1 && std::abs(window.view_->zoom() - .6) < 1e-6);
+                const auto &composition = *window.project().numberedComposition;
                 check("Shared measure starts align across voices",
                       std::abs(numberedVoice(composition, 1).notes[0].source.x -
                                numberedVoice(composition, 2).notes[0].source.x) < .1 &&
@@ -536,8 +537,8 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 click("voiceRename");
                 click("voiceUp");
                 check("Rename and reorder preserve stable identity",
-                      window.project_.numberedComposition->voices.front().id == 2 &&
-                          window.project_.numberedComposition->voices.front().name == "低声部");
+                      window.project().numberedComposition->voices.front().id == 2 &&
+                          window.project().numberedComposition->voices.front().name == "低声部");
                 window.selectNote(0, false);
                 QTimer::singleShot(
                     0, &window,
@@ -551,12 +552,12 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                     });
                 click("editorLyrics");
                 check("Lyrics are independent per voice",
-                      numberedVoice(*window.project_.numberedComposition, 2).notes[0].lyric == "低" &&
-                          numberedVoice(*window.project_.numberedComposition, 1).notes[0].lyric.empty());
+                      numberedVoice(*window.project().numberedComposition, 2).notes[0].lyric == "低" &&
+                          numberedVoice(*window.project().numberedComposition, 1).notes[0].lyric.empty());
                 check("Only one shared instrument control is shown",
                       !window.programA_->isHidden() && window.programB_->isHidden());
                 const auto beforeDelete =
-                    numberedCompositionToJson(window.project_.score, *window.project_.numberedComposition);
+                    numberedCompositionToJson(window.project().score, *window.project().numberedComposition);
                 QTimer::singleShot(0, &window,
                                    []
                                    {
@@ -566,7 +567,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                                    });
                 click("voiceRemove");
                 check("Voice deletion cancel preserves material",
-                      numberedCompositionToJson(window.project_.score, *window.project_.numberedComposition) ==
+                      numberedCompositionToJson(window.project().score, *window.project().numberedComposition) ==
                           beforeDelete);
                 QTimer::singleShot(0, &window,
                                    []
@@ -577,21 +578,21 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                                    });
                 click("voiceRemove");
                 check("Voice deletion removes only selected part",
-                      window.project_.numberedComposition->voices.size() == 1 &&
-                          window.project_.numberedComposition->voices[0].id == 1);
+                      window.project().numberedComposition->voices.size() == 1 &&
+                          window.project().numberedComposition->voices[0].id == 1);
                 click("editorUndo");
                 check("Undo restores full voice and marks",
                       window.activeNumberedVoice_ == 2 &&
-                          numberedCompositionToJson(window.project_.score, *window.project_.numberedComposition) ==
-                              beforeDelete);
+                          numberedCompositionToJson(window.project().score,
+                                                    *window.project().numberedComposition) == beforeDelete);
                 window.selectNote(0, false);
                 click("editorBarBefore");
                 check("Measure operation shifts every voice equally",
-                      numberedVoice(*window.project_.numberedComposition, 1).notes[0].degree == 0 &&
-                          numberedVoice(*window.project_.numberedComposition, 2).notes[0].degree == 0);
+                      numberedVoice(*window.project().numberedComposition, 1).notes[0].degree == 0 &&
+                          numberedVoice(*window.project().numberedComposition, 2).notes[0].degree == 0);
                 click("editorUndo");
                 const auto multiPath = folder + "/composition.jpp";
-                saveProject(multiPath, window.project_);
+                saveProject(multiPath, window.project());
                 auto reopened = loadProject(multiPath);
                 check("Versioned save reopens all voices and marks",
                       projectToJson(reopened).value("schemaVersion").toInt() == 7 &&
@@ -632,13 +633,13 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 window.findChild<QTabWidget *>("editorToolTabs")->setCurrentIndex(2);
                 check("Voice toolbar screenshot", window.grab().save(folder + "/voice-tools.png"));
                 const auto voicesTheme = window.themes_.mode();
-                const auto scorePixels = window.project_.image;
+                const auto scorePixels = window.project().image;
                 window.themes_.setMode(ThemeMode::Dark);
                 QEventLoop settleTheme;
                 QTimer::singleShot(80, &settleTheme, &QEventLoop::quit);
                 settleTheme.exec();
-                check("Theme changes preserve score pixels", window.project_.image == scorePixels);
-                check("Rendered voice score image", window.project_.image.save(folder + "/voices-score.png"));
+                check("Theme changes preserve score pixels", window.project().image == scorePixels);
+                check("Rendered voice score image", window.project().image.save(folder + "/voices-score.png"));
                 check("Dark multi-voice screenshot", window.grab().save(folder + "/voices-dark.png"));
                 window.themes_.setMode(voicesTheme);
                 window.resize(980, 700);
@@ -648,7 +649,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
 
                 click("voiceAdd");
                 check("Empty active voice still retains full playback duration",
-                      window.project_.score.notes.empty() && window.timeline_.durationTicks == 960 &&
+                      window.project().score.notes.empty() && window.timeline().durationTicks == 960 &&
                           window.play_->isEnabled());
 
                 check("Piano is available from the Edit menu and authoring toolbar",
@@ -891,22 +892,22 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                                                message->button(answer)->click();
                                        });
                 };
-                const auto previousProject = projectToJson(window.project_);
+                const auto previousProject = projectToJson(window.project());
                 answerUnsaved(QMessageBox::Cancel);
                 check("Cancel piano import keeps the previous score",
                       !window.importPianoTake(pianoMetadata, piano) &&
-                          projectToJson(window.project_) == previousProject);
+                          projectToJson(window.project()) == previousProject);
                 answerUnsaved(QMessageBox::Discard);
                 check("Piano capture opens as an editable new score",
                       window.importPianoTake(pianoMetadata, piano) && window.numberedEditorActive() &&
-                          window.hasUnsavedChanges() && window.projectPath_.isEmpty() &&
-                          window.project_.numberedComposition &&
-                          window.project_.numberedComposition->voices.size() == 2 &&
-                          window.timeline_.durationTicks == 960);
+                          window.hasUnsavedChanges() && window.session().path().isEmpty() &&
+                          window.project().numberedComposition &&
+                          window.project().numberedComposition->voices.size() == 2 &&
+                          window.timeline().durationTicks == 960);
                 QTemporaryDir pianoFolder(folder + "/piano-capture-XXXXXX");
                 check("Create temporary piano project location", pianoFolder.isValid());
                 const auto pianoPath = pianoFolder.filePath("piano-capture.jpp");
-                saveProject(pianoPath, window.project_);
+                saveProject(pianoPath, window.project());
                 const auto pianoReopened = loadProject(pianoPath);
                 check("Piano capture saves and reopens with voices and timing intact",
                       pianoReopened.numberedComposition &&
@@ -914,14 +915,14 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                           pianoReopened.numberedComposition->voices.at(1).hand == PianoHand::Left &&
                           pianoReopened.score.notes.front().degree == 1 &&
                           numberedCompositionToJson(pianoReopened.score, *pianoReopened.numberedComposition) ==
-                              numberedCompositionToJson(window.project_.score,
-                                                        *window.project_.numberedComposition));
+                              numberedCompositionToJson(window.project().score,
+                                                        *window.project().numberedComposition));
                 window.setProject(pianoReopened);
                 const PianoRecordedNote solo[]{{72, 0, 24000, false, PianoHand::Left}};
                 check("Left-hand solo opens as an editable score",
                       window.importPianoTake(pianoMetadata, transcribePianoTake(solo, pianoMetadata, 120)));
                 const auto soloPath = pianoFolder.filePath("left-only.jpp");
-                saveProject(soloPath, window.project_);
+                saveProject(soloPath, window.project());
                 const auto reopenedSolo = loadProject(soloPath);
                 check("Left-only JPP retains an empty melody and a playable second row",
                       reopenedSolo.numberedComposition && reopenedSolo.score.notes.empty() &&
