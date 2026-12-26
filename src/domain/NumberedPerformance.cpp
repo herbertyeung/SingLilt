@@ -302,7 +302,8 @@ NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPe
             const bool inRange = nextNote >= noteIndex && nextNote - noteIndex < replacements.size();
             auto note = inRange ? replacements[nextNote - noteIndex] : score.notes[nextNote];
             guideIndices[nextNote] = guide.notes.size();
-            const bool padding = !inRange && nextNote + 1 < oldStarts.size() &&
+            // Recompute trailing alignment rests after scaling the visible notes in a range.
+            const bool padding = (!inRange || replacements.size() > 1) && nextNote + 1 < oldStarts.size() &&
                                  oldStarts[nextNote + 1] == oldEnd && note.degree == 0 && !note.hasImageAnchor &&
                                  note.lyric.empty() && note.verseLyrics.empty() && !note.tieToNext &&
                                  note.keyOverride < 0;

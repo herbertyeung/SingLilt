@@ -257,6 +257,13 @@ void numberedPerformanceTests()
     check(corrected.score.notes[0].verseLyrics == replacement.verseLyrics &&
               corrected.score.notes[0].lyric == "corrected",
           "Numbered correction retains lyrics in the editable guide");
+    auto doubled = corrected.score.notes;
+    for (auto &note : doubled)
+        note.durationTicks *= 2;
+    const auto scaled = correctedNumberedRange(corrected.score, corrected.performance, 0, doubled);
+    check(scaled.score.notes.size() == 2 && scaled.performance.durationTicks == 1440 &&
+              scaled.score.repeats.front().endNote == 2,
+          "Whole voice scaling recalculates the padding rest from the new attacks");
     replacement = corrected.score.notes[0];
     replacement.durationTicks = 480;
     const auto restoredTiming = correctedNumberedGuide(corrected.score, corrected.performance, 0, replacement);
