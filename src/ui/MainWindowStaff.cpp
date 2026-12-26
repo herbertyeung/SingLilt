@@ -718,6 +718,7 @@ void MainWindow::batchEditStaff(int first, int last, bool wholeVoice, int semito
         note.confidence = 1.0;
         changed.push_back(std::size_t(index));
     }
+    markBrokenStaffTies(original, notes);
     // Guide projection sorts by onset. Keep the original range order for image edits.
     auto corrected = correctedStaffProject(project, notes, project.score.writtenMeasures);
     const int selected = findEditedStaffNote(corrected, notes[std::size_t(selection)]);

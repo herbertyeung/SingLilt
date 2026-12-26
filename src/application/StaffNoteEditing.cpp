@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace singlilt
@@ -83,6 +84,46 @@ void markAffectedTieChain(std::vector<StaffPerformanceNote> &notes, std::size_t 
             notes[index].unresolvedSoundTie = true;
 }
 } // namespace
+
+void markBrokenStaffTies(const std::vector<StaffPerformanceNote> &original,
+                         std::vector<StaffPerformanceNote> &edited)
+{
+    requireNoteEdit(original.size() == edited.size(), "ui.staff_correction.invalid_note");
+    using TieKey = std::tuple<int, std::string, int, std::int64_t>;
+    std::map<TieKey, std::deque<std::size_t>> stops;
+    for (std::size_t i = 0; i < original.size(); ++i)
+    {
+        const auto &note = original[i];
+        if (note.tieStop && !note.unresolvedSoundTie)
+            stops[{note.staff, note.voice, note.midiPitch, note.startTick}].push_back(i);
+    }
+
+    // Walk each original chain once. A uniform transposition preserves its links.
+    for (std::size_t i = 0; i < original.size(); ++i)
+    {
+        if (!original[i].tieStart || original[i].tieStop || original[i].unresolvedSoundTie)
+            continue;
+        std::vector<std::size_t> chain{i};
+        bool broken = false;
+        while (original[chain.back()].tieStart)
+        {
+            const auto &note = original[chain.back()];
+            auto &matches = stops[{note.staff, note.voice, note.midiPitch, note.startTick + note.durationTicks}];
+            if (matches.empty())
+                throw std::invalid_argument("messages.staff.invalid_performance_tie");
+            const auto next = matches.front();
+            matches.pop_front();
+            const auto &previous = edited[chain.back()];
+            if (previous.midiPitch != edited[next].midiPitch ||
+                previous.startTick + previous.durationTicks != edited[next].startTick)
+                broken = true;
+            chain.push_back(next);
+        }
+        if (broken)
+            for (auto index : chain)
+                edited[index].unresolvedSoundTie = true;
+    }
+}
 
 Project addedStaffNote(const Project &original, StaffPerformanceNote note)
 {
