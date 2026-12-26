@@ -163,7 +163,11 @@ void ScoreView::changeEvent(QEvent *event)
 {
     QGraphicsView::changeEvent(event);
     if (event->type() == QEvent::PaletteChange)
+    {
         setBackgroundBrush(palette().color(QPalette::Midlight));
+        for (auto *item : uncertain_)
+            styleReviewMarker(item);
+    }
     if (event->type() == QEvent::LanguageChange)
         setNumberedEditor(numberedLayout_, numberedTick_, numberedEditing_, numberedVoice_, numberedAppend_);
 }
@@ -200,20 +204,44 @@ void ScoreView::setScore(const QImage &image, const Score &score, int pageIndex,
     selectedStaffNote_ = -1;
     scene_.addPixmap(QPixmap::fromImage(image));
     scene_.setSceneRect(-20, -20, image.width() + 40, image.height() + 40);
-    for (const auto &n : score.notes)
-        if (n.pageIndex == pageIndex_ && n.confidence < NumberedReviewThreshold &&
-            acceptsAnchor(n.source, n.hasImageAnchor))
-        {
-            auto *item =
-                scene_.addRect(QRectF(n.source.x - 2, n.source.y - 2, n.source.width + 4, n.source.height + 4),
-                               QPen(QColor("#DA941C"), 1.4), QColor(245, 176, 57, 25));
-            item->setVisible(showUncertain_);
-            uncertain_.push_back(item);
-        }
+    refreshReviewMarkers();
     cursor_ = scene_.addRect({}, QPen(QColor("#2463EB"), 2), QColor(36, 99, 235, 55));
     cursor_->setZValue(10);
     cursor_->hide();
 }
+void ScoreView::styleReviewMarker(QGraphicsRectItem *item)
+{
+    auto warning = palette().color(QPalette::BrightText);
+    item->setPen(QPen(warning, 2));
+    warning.setAlpha(55);
+    item->setBrush(warning);
+}
+
+void ScoreView::refreshReviewMarkers()
+{
+    for (auto *item : uncertain_)
+        delete item;
+    uncertain_.clear();
+    const auto mark = [this](const auto &notes)
+    {
+        for (const auto &note : notes)
+        {
+            if (note.pageIndex != pageIndex_ || !needsReview(note.confidence) ||
+                !acceptsAnchor(note.source, note.hasImageAnchor))
+                continue;
+            const auto &box = note.source;
+            auto *item = scene_.addRect(box.x - 2, box.y - 2, box.width + 4, box.height + 4);
+            styleReviewMarker(item);
+            item->setVisible(showUncertain_);
+            uncertain_.push_back(item);
+        }
+    };
+    if (requireImageAnchor_ && staffPerformance_)
+        mark(staffPerformance_->notes);
+    else
+        mark(score_.notes);
+}
+
 void ScoreView::setCurrent(int index, bool follow)
 {
     if (anchorGesture_ || (requireImageAnchor_ && selectedStaffNote_ >= 0))
@@ -235,7 +263,7 @@ void ScoreView::setCurrent(int index, bool follow)
     }
     cursor_->setRect(b.x - 4, b.y - 6, b.width + 8, b.height + 12);
     cursor_->show();
-    if (follow && current_ != index)
+    if (follow)
         ensureVisible(cursor_, 65, 110);
     current_ = index;
 }
@@ -413,6 +441,8 @@ void ScoreView::setStaffPerformance(const StaffPerformance *performance)
     staffCursors_.clear();
     activeStaffNotes_.clear();
     staffPerformance_ = performance ? std::optional<StaffPerformance>(*performance) : std::nullopt;
+    if (requireImageAnchor_)
+        refreshReviewMarkers();
     if (selectedStaffNote_ >= 0)
         refreshSelectedStaffCursor();
     refreshStaffVisualEdits();
@@ -513,12 +543,14 @@ void ScoreView::refreshAnchorPreview()
     staffAnchorPreview_->setData(0, "staffPitchDragPreview");
     drawVisualNote(scene_, staffAnchorPreview_, note, anchorGesture_->preview, properties);
 }
-void ScoreView::setSelectedStaffNote(int index)
+void ScoreView::setSelectedStaffNote(int index, bool follow)
 {
     if (anchorGesture_)
         return;
     selectedStaffNote_ = index;
     refreshSelectedStaffCursor();
+    if (follow && cursor_ && cursor_->isVisible())
+        ensureVisible(cursor_, 65, 110);
 }
 void ScoreView::refreshSelectedStaffCursor()
 {

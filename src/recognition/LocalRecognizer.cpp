@@ -341,7 +341,7 @@ bool readAccidental(const Raster &raster, const Raster &marks, const QRect &digi
         if (sign.score < 0.16)
         {
             note.accidental = sign.digit;
-            note.confidence = std::min(note.confidence, 0.68);
+            note.confidence = std::min(note.confidence.value_or(1.0), 0.68);
             return true;
         }
     }
@@ -352,7 +352,7 @@ bool readAccidental(const Raster &raster, const Raster &marks, const QRect &digi
         if (!plausible(component.box))
             continue;
         // A small raised sign is independent of the digit match. Even a close match needs review.
-        note.confidence = std::min(note.confidence, 0.68);
+        note.confidence = std::min(note.confidence.value_or(1.0), 0.68);
         if (candidate)
             return true;
         candidate = &component;
@@ -390,6 +390,57 @@ int underlineCount(const Raster &raster, const QRect &box)
         inLine = horizontal;
     }
     return std::min(count, 3);
+}
+
+// A small 3 between two bracket arms above three evenly spaced, equal values.
+void applyTriplets(const Raster &raster, const std::vector<Template> &templates, const std::vector<Glyph> &glyphs,
+                   std::vector<Note> &notes, std::size_t first)
+{
+    for (std::size_t i = 1; i + 1 < glyphs.size(); ++i)
+    {
+        const auto &middle = glyphs[i].box;
+        const int left = glyphs[i - 1].box.center().x();
+        const int right = glyphs[i + 1].box.center().x();
+        const int center = (left + right) / 2;
+        const double height = middle.height();
+        const auto &note = notes[first + i];
+        if (std::abs(middle.center().x() - center) > height * 0.5 ||
+            notes[first + i - 1].measure != notes[first + i + 1].measure ||
+            notes[first + i - 1].durationTicks != note.durationTicks ||
+            notes[first + i + 1].durationTicks != note.durationTicks)
+            continue;
+        for (const auto &component : raster.components)
+        {
+            const auto &label = component.box;
+            if (label.height() < height * 0.45 || label.height() > height * 0.74 ||
+                std::abs(label.center().x() - center) > height * 0.45 ||
+                label.bottom() > middle.top() - height * 0.25 || label.top() < middle.top() - height * 2)
+                continue;
+            const auto glyph = classify(raster, label, templates);
+            if (glyph.digit != 3 || glyph.score > 0.25)
+                continue;
+            bool before = false, after = false;
+            for (const auto &arm : raster.components)
+            {
+                const auto &box = arm.box;
+                if (box.width() < height || box.height() > height * 0.6 ||
+                    std::abs(box.center().y() - label.center().y()) > height * 0.35)
+                    continue;
+                before |= std::abs(box.left() - left) < height && box.right() < label.left() &&
+                          label.left() - box.right() < height;
+                after |= std::abs(box.right() - right) < height && box.left() > label.right() &&
+                         box.left() - label.right() < height;
+            }
+            if (before && after)
+            {
+                const int ticks = note.durationTicks * 2 / 3;
+                for (auto index = first + i - 1; index <= first + i + 1; ++index)
+                    notes[index].durationTicks = ticks;
+                i += 2;
+                break;
+            }
+        }
+    }
 }
 
 bool cjk(QChar character)
@@ -1052,6 +1103,7 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
             note.octave = std::clamp(note.octave, -2, 2);
             result.score.notes.push_back(note);
         }
+        applyTriplets(raster, templates, glyphs, result.score.notes, firstNote);
         // Full-height characters establish verse rows. Thin OCR "一" boxes may
         // be duration underlines, so they can join a row but never create one.
         const double nextTop =
@@ -1382,8 +1434,8 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                                 .arg(systems.size())
                                 .arg(result.staffPerformance->notes.size());
     }
-    const auto uncertain = std::count_if(result.score.notes.begin(), result.score.notes.end(), [](const Note &note)
-                                         { return note.confidence < NumberedReviewThreshold; });
+    const auto uncertain = std::count_if(result.score.notes.begin(), result.score.notes.end(),
+                                         [](const Note &note) { return needsReview(note.confidence); });
     if (uncertain)
         result.warnings << trText("messages.recognition.uncertain_notes").arg(uncertain);
     result.debugText += QStringLiteral("\n--- Local recognition ---\nrows=%1 notes=%2 uncertain=%3 "
@@ -1406,7 +1458,7 @@ RecognitionResult LocalRecognizer::recognize(const QImage &input, const QString 
                 .arg(note.durationTicks)
                 .arg(note.source.x)
                 .arg(note.source.y)
-                .arg(note.confidence)
+                .arg(note.confidence.value_or(1.0))
                 .arg(QString::fromStdString(note.lyric));
     return result;
 }

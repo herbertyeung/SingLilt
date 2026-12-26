@@ -258,6 +258,40 @@ class WorkspaceProbe final : public QObject
                   switched.loopEnabled == direct.loopEnabled && switched.loopStart == direct.loopStart &&
                   switched.loopEnd == direct.loopEnd && !window_.hasUnsavedChanges());
     }
+    void checkBatchEdit()
+    {
+        const auto before = window_.project().score.notes;
+        QTimer::singleShot(0, this,
+                           [this]
+                           {
+                               auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                               if (!dialog)
+                                   return;
+                               dialog->findChild<QSpinBox *>("batchFirst")->setValue(1);
+                               dialog->findChild<QSpinBox *>("batchLast")->setValue(3);
+                               dialog->findChild<QSpinBox *>("batchSemitones")->setValue(12);
+                               dialog->findChild<QComboBox *>("batchDuration")->setCurrentIndex(1);
+                               dialog->accept();
+                           });
+        control<QPushButton>("batchEditNotes")->click();
+        const auto after = window_.project().score.notes;
+        bool matches = after.size() == before.size();
+        for (std::size_t i = 0; matches && i < before.size(); ++i)
+        {
+            if (i >= 3)
+                matches = after[i] == before[i];
+            else
+                matches = after[i].durationTicks * 2 == before[i].durationTicks &&
+                          midiPitch(after[i], 0) == midiPitch(before[i], 0, 12);
+        }
+        check("Batch edit changes only the selected notes", matches && window_.hasUnsavedChanges());
+        action("menuUndo");
+        check("One undo restores the entire range and confidence",
+              window_.project().score.notes == before && !window_.hasUnsavedChanges());
+        action("menuRedo");
+        check("One redo reapplies the range", window_.project().score.notes == after);
+        action("menuUndo");
+    }
     void checkLoopRestoration(Project sample)
     {
         sample.score.repeats.clear();
@@ -372,6 +406,7 @@ class WorkspaceProbe final : public QObject
             sample.score.repeats = {{1, 4, 2, -1}, {5, 8, 2, -1}};
             sample.score.notes[0].confidence = .5;
             sample.score.notes[2].confidence = .5;
+            sample.score.notes[5].confidence = .5;
             sample.accompaniment = generateAccompaniment(sample.score, {});
             window_.setProject(sample);
             const auto original = scoreToJson(window_.project().score);
@@ -502,6 +537,11 @@ class WorkspaceProbe final : public QObject
             control<QPushButton>("nextUncertainNote")->click();
             check("Next review selects uncertain note in correction",
                   correctionMode->isChecked() && !practiceMode->isChecked() && view->currentNoteIndex() == 2);
+            control<QPushButton>("inspectorNextUncertain")->click();
+            check("Sidebar advances to the next uncertain note", view->currentNoteIndex() == 5);
+            control<QPushButton>("inspectorNextUncertain")->click();
+            check("Sidebar wraps to the first uncertain note", view->currentNoteIndex() == 2);
+            checkBatchEdit();
             auto recent = QSettings().value("projects/recent").toStringList();
             check("Successful save is remembered", recent.contains(QFileInfo(saved).absoluteFilePath()));
             const QString missing = folder_ + "/missing.jpp";

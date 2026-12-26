@@ -265,6 +265,9 @@ void StaffCorrectionDialog::addNoteRow(const StaffPerformanceNote *note, int ori
                                         { return tick < measure.startTick; });
     const auto measure =
         after == measures.begin() ? std::size_t{0} : std::size_t(std::distance(measures.begin(), after) - 1);
+    if (needsReview(note->confidence))
+        for (int column = 0; column < notes_->columnCount(); ++column)
+            notes_->item(row, column)->setForeground(notes_->palette().brush(QPalette::BrightText));
     notes_->item(row, 0)->setText(QString::number(note->midiPitch));
     notes_->item(row, 1)->setText(QString::number(measure + 1));
     notes_->item(row, 2)->setText(beatText(note->startTick - measures[measure].startTick));
@@ -350,6 +353,15 @@ void StaffCorrectionDialog::accept()
                     }
                     note.source = {values[0], values[1], values[2], values[3]};
                 }
+            }
+            if (needsReview(note.confidence))
+            {
+                const auto &before = original_.staffPerformance->notes.at(std::size_t(originalIndex));
+                if (note.midiPitch != before.midiPitch || note.durationTicks != before.durationTicks ||
+                    note.startTick != before.startTick || note.staff != before.staff ||
+                    note.voice != before.voice || note.tieStart != before.tieStart ||
+                    note.tieStop != before.tieStop)
+                    note.confidence = 1.0;
             }
             notes.push_back(std::move(note));
         }

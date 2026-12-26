@@ -165,7 +165,7 @@ StaffPerformance buildNumberedPerformance(Score &score, const std::vector<Number
                             guideIndices[index] = std::size_t(guideIndex);
                         const auto &note = score.notes[index];
                         const bool linked = hand == 0 && index == column.indices.front();
-                        if (!linked && readOnlyReviewMeasures && note.confidence < NumberedReviewThreshold)
+                        if (!linked && readOnlyReviewMeasures && needsReview(note.confidence))
                             readOnlyReviewMeasures->push_back(measure);
                         const auto afterKey = keyChanges.upper_bound(measureStart + durations[hand]);
                         const int tonic =
@@ -180,6 +180,7 @@ StaffPerformance buildNumberedPerformance(Score &score, const std::vector<Number
                         sounding.durationTicks = column.durationTicks;
                         sounding.midiPitch = pitch;
                         sounding.staff = hand + 1;
+                        sounding.confidence = note.confidence;
                         sounding.sourceNoteIndex = linked ? guideIndex : -1;
                         sounding.source = note.source;
                         sounding.pageIndex = note.pageIndex;
@@ -263,12 +264,21 @@ StaffPerformance buildNumberedPerformance(Score &score, const std::vector<Number
 NumberedGuideCorrection correctedNumberedGuide(const Score &score, const StaffPerformance &performance,
                                                std::size_t noteIndex, Note replacement)
 {
+    return correctedNumberedRange(score, performance, noteIndex, {&replacement, 1});
+}
+
+NumberedGuideCorrection correctedNumberedRange(const Score &score, const StaffPerformance &performance,
+                                               std::size_t noteIndex, std::span<const Note> replacements)
+{
     const auto originalTimeline = buildTimeline(score);
-    if (noteIndex >= score.notes.size() || score.writtenMeasures.empty() ||
+    if (noteIndex >= score.notes.size() || replacements.empty() ||
+        replacements.size() > score.notes.size() - noteIndex || score.writtenMeasures.empty() ||
         !buildStaffPerformancePlan(score, originalTimeline, performance).valid())
         throw std::invalid_argument("messages.staff.invalid_performance");
-    if (replacement.durationTicks <= 0 || replacement.durationTicks > MaximumNoteDurationTicks)
-        throw std::invalid_argument("messages.domain.duration_range");
+    for (const auto &replacement : replacements)
+        if (replacement.durationTicks <= 0 || replacement.durationTicks > MaximumNoteDurationTicks)
+            throw std::invalid_argument("messages.domain.duration_range");
+    const auto &replacement = replacements.front();
     NumberedGuideCorrection corrected{score, performance, 0};
     auto &guide = corrected.score;
     auto &parts = corrected.performance;
@@ -288,9 +298,10 @@ NumberedGuideCorrection correctedNumberedGuide(const Score &score, const StaffPe
         std::optional<std::size_t> oldPadding;
         while (nextNote < score.notes.size() && oldStarts[nextNote] < oldEnd)
         {
-            auto note = nextNote == noteIndex ? replacement : score.notes[nextNote];
+            const bool inRange = nextNote >= noteIndex && nextNote - noteIndex < replacements.size();
+            auto note = inRange ? replacements[nextNote - noteIndex] : score.notes[nextNote];
             guideIndices[nextNote] = guide.notes.size();
-            const bool padding = nextNote != noteIndex && nextNote + 1 < oldStarts.size() &&
+            const bool padding = !inRange && nextNote + 1 < oldStarts.size() &&
                                  oldStarts[nextNote + 1] == oldEnd && note.degree == 0 && !note.hasImageAnchor &&
                                  note.lyric.empty() && note.verseLyrics.empty() && !note.tieToNext &&
                                  note.keyOverride < 0;
@@ -425,6 +436,7 @@ NumberedGuideCorrection correctedNumberedGuide(const Score &score, const StaffPe
             const auto &source = guide.notes[index];
             if (source.degree == 0)
                 continue;
+            note.confidence = source.confidence;
             note.sourceNoteIndex = int(index);
             note.startTick = newStarts[index];
             note.durationTicks = source.durationTicks;

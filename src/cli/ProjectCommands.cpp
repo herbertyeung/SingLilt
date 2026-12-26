@@ -35,6 +35,14 @@ namespace singlilt
 {
 namespace
 {
+QJsonArray confidenceJson(const auto &notes)
+{
+    QJsonArray values;
+    for (const auto &note : notes)
+        values.append(note.confidence.value_or(1.0));
+    return values;
+}
+
 QJsonArray timelineJson(const Timeline &timeline)
 {
     QJsonArray events;
@@ -270,6 +278,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
                 {"label", page.label}, {"startTick", double(page.startTick)}, {"endTick", double(page.endTick)}});
         const auto timeline = buildTimeline(project.score);
         QJsonObject report{{"local", true},
+                           {"confidence", confidenceJson(project.staffPerformance->notes)},
                            {"valid", timeline.valid()},
                            {"pages", pageSummary},
                            {"notes", int(project.staffPerformance->notes.size())},
@@ -314,6 +323,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
             saveProject(args.value("out"), project);
         const auto timeline = buildTimeline(project.score);
         const QJsonObject report{{"local", true},
+                                 {"confidence", confidenceJson(project.staffPerformance->notes)},
                                  {"valid", timeline.valid()},
                                  {"notes", int(project.staffPerformance->notes.size())},
                                  {"guideNotes", int(project.score.notes.size())},
@@ -577,6 +587,7 @@ std::optional<int> runProjectCommand(const QCommandLineParser &args)
         auto timeline = buildTimeline(result.score);
         auto report = scoreToJson(result.score);
         report.insert("noteCount", int(result.score.notes.size()));
+        report.insert("confidence", confidenceJson(result.score.notes));
         report.insert("validTimeline", timeline.valid());
         report.insert("durationSeconds", timeline.durationSeconds());
         report.insert("warnings", QJsonArray::fromStringList(result.warnings));

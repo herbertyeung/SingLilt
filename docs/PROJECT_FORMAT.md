@@ -27,6 +27,14 @@ ProjectStore validates domain/editor/practice metadata. ProjectPackage hashes an
 
 New transcriptions record algorithm, selection parameters, suggested tempo/key, lyric model/language and separation model/version/hash/configuration from the actual separation manifest. Old projects retain only processing facts they originally had; absent provenance is not fabricated. Resource SHA256 is refreshed from the actual embedded bytes at each save.
 
+### Recognition confidence
+
+Guide and staff performance notes can carry an optional numeric `confidence` from 0 through 1.
+Missing values count as confirmed. Values below 0.75 flag notes for review. CrispEmbed uses
+the pixel match for uniquely aligned noteheads and zero for unmatched events. The CLI recognition
+report also lists effective values in `confidence`, in guide order for `--recognize` and performance
+order for staff recognition commands.
+
 ### Authored numbered compositions (schemas 7 and 8)
 
 Schema 7 adds `numberedComposition` for generated numbered scores. It stores `nextId` and an ordered list of

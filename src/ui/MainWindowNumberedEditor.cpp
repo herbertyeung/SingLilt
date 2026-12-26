@@ -384,6 +384,14 @@ void MainWindow::refreshNumberedEditor()
     staffEditToolbar_->setVisible(correctionMode_ && session_.project().staffImagePlayback &&
                                   session_.project().staffPerformance);
     const bool active = numberedEditorActive();
+    if (auto *batch = findChild<QPushButton *>("batchEditNotes"))
+    {
+        const auto &project = session_.project();
+        batch->setVisible(correctionMode_ &&
+                          (project.staffImagePlayback || project.notationStyle == NotationStyle::Numbered));
+        batch->setEnabled(project.staffImagePlayback ? project.staffPerformance.has_value()
+                                                     : !project.score.notes.empty());
+    }
     if (auto *entry = findChild<QAction *>("menuPianoStepEntry"))
         entry->setEnabled(active || (correctionMode_ && canReflowNumberedImage()));
     for (const auto *name : {"menuInsertNoteBefore", "menuInsertNoteAfter"})

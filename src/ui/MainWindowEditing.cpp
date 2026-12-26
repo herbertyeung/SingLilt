@@ -9,6 +9,8 @@
 #include "ScoreView.h"
 #include "StaffNoteEditor.h"
 #include "WorkspaceHeader.h"
+#include "application/NumberedCompositionEditing.h"
+#include "domain/NumberedPerformance.h"
 #include "i18n/LanguageManager.h"
 #include <QAction>
 #include <QApplication>
@@ -20,6 +22,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -30,6 +33,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTextBoundaryFinder>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -368,13 +372,18 @@ void MainWindow::setCorrectionMode(bool correction)
 }
 void MainWindow::refreshReviewStatus()
 {
-    const auto count = std::count_if(session_.project().score.notes.begin(), session_.project().score.notes.end(),
-                                     [](const Note &note) { return note.confidence < NumberedReviewThreshold; });
+    const auto &project = session_.project();
+    const auto pending = [](const auto &note) { return needsReview(note.confidence); };
+    const auto count = project.staffImagePlayback && project.staffPerformance
+                           ? std::ranges::count_if(project.staffPerformance->notes, pending)
+                           : std::ranges::count_if(project.score.notes, pending);
     if (reviewStatus_)
     {
         reviewStatus_->setText(trText("ui.product.review_count").arg(count));
         reviewStatus_->setVisible(count > 0);
     }
+    if (auto *sidebar = findChild<QPushButton *>("inspectorNextUncertain"))
+        sidebar->setVisible(count > 0);
     if (auto *next = findChild<QPushButton *>("nextUncertainNote"))
     {
         next->setEnabled(count > 0);
@@ -386,18 +395,137 @@ void MainWindow::nextUncertainNote()
     if (!resolveNoteDraft())
         return;
     setCorrectionMode(true);
-    const int count = int(session_.project().score.notes.size());
-    for (int offset = 1; offset <= count; ++offset)
+    const auto &project = session_.project();
+    const auto next = [](const auto &notes, int selected)
     {
-        const int index = (std::max(-1, selected_) + offset) % count;
-        if (session_.project().score.notes[size_t(index)].confidence < NumberedReviewThreshold)
+        const int count = int(notes.size());
+        for (int offset = 1; offset <= count; ++offset)
         {
-            selectNote(index, false);
-            view_->setCurrent(index, true);
-            return;
+            const int index = (std::max(-1, selected) + offset) % count;
+            if (needsReview(notes[std::size_t(index)].confidence))
+                return index;
         }
+        return -1;
+    };
+    if (project.staffImagePlayback && project.staffPerformance)
+    {
+        const int index = next(project.staffPerformance->notes, selectedStaffNote_);
+        if (index >= 0)
+        {
+            selectStaffNote(index);
+            view_->setSelectedStaffNote(index, true);
+        }
+        return;
+    }
+    const int index = next(project.score.notes, selected_);
+    if (index >= 0)
+    {
+        selectNote(index, false);
+        editorInspectorTabs_->setCurrentIndex(1);
+        view_->setCurrent(index, true);
     }
 }
+void MainWindow::batchEditNotes()
+{
+    if (!correctionMode_ || busy_ || audioLoading_ || notePreviewLoading_ || !resolveNoteDraft())
+        return;
+    auto &project = session_.project();
+    const bool staff = project.staffImagePlayback && project.staffPerformance;
+    const int count = int(staff ? project.staffPerformance->notes.size() : project.score.notes.size());
+    const int selected = staff ? selectedStaffNote_ : selected_;
+    if (!count || (staff && !canEditOriginalStaff()))
+        return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(trText("ui.batch.title"));
+    QFormLayout form(&dialog);
+    QSpinBox first, last, semitones;
+    first.setObjectName("batchFirst");
+    last.setObjectName("batchLast");
+    for (auto *field : {&first, &last})
+    {
+        field->setRange(1, count);
+        field->setValue(selected + 1);
+    }
+    QCheckBox voice(trText("ui.batch.voice"));
+    voice.setObjectName("batchVoice");
+    voice.setEnabled(!staff || selected >= 0);
+    connect(&voice, &QCheckBox::toggled, &first, &QWidget::setDisabled);
+    connect(&voice, &QCheckBox::toggled, &last, &QWidget::setDisabled);
+    form.addRow(&voice);
+    form.addRow(trText("ui.batch.first"), &first);
+    form.addRow(trText("ui.batch.last"), &last);
+    semitones.setObjectName("batchSemitones");
+    semitones.setRange(-24, 24);
+    form.addRow(trText("ui.batch.pitch"), &semitones);
+    QComboBox duration;
+    duration.setObjectName("batchDuration");
+    duration.addItem(trText("ui.batch.same"), 0);
+    duration.addItem(trText("ui.batch.half"), -1);
+    duration.addItem(trText("ui.batch.double"), 1);
+    form.addRow(trText("ui.inspector.duration"), &duration);
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    bindText(buttons.button(QDialogButtonBox::Ok), "ui.inspector.apply");
+    bindText(buttons.button(QDialogButtonBox::Cancel), "ui.button.cancel");
+    form.addRow(&buttons);
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const int shift = semitones.value();
+    const int scale = duration.currentData().toInt();
+    if (!shift && !scale)
+        return;
+    const int begin = voice.isChecked() ? 0 : std::min(first.value(), last.value()) - 1;
+    const int end = voice.isChecked() ? count : std::max(first.value(), last.value());
+    try
+    {
+        if (staff)
+        {
+            batchEditStaff(begin, end, voice.isChecked(), shift, scale);
+            return;
+        }
+        auto score = editedNumberedRange(project.score, begin, end, shift, scale);
+        if (score == project.score)
+            return;
+        if (!project.staffPerformance)
+        {
+            if (!buildTimeline(score, player_.transpose()).valid())
+                throw std::invalid_argument("ui.batch.invalid");
+            if (numberedEditorActive() || canReflowNumberedImage() || project.numberedComposition)
+            {
+                commitNumberedScore(std::move(score), "ui.batch.title", begin, false);
+                return;
+            }
+        }
+        const auto before = materialState();
+        if (project.staffPerformance)
+        {
+            const auto range = std::span(score.notes).subspan(begin, end - begin);
+            auto corrected = correctedNumberedRange(project.score, *project.staffPerformance, begin, range);
+            project.score = std::move(corrected.score);
+            project.staffPerformance = std::move(corrected.performance);
+            selected_ = int(corrected.selectedNote);
+        }
+        else
+        {
+            project.score = std::move(score);
+            selected_ = begin;
+        }
+        commitMaterialEdit(before, "ui.batch.title");
+        rebuild(true);
+        selectNote(selected_, false);
+    }
+    catch (const std::invalid_argument &)
+    {
+        showError(trText("ui.batch.invalid"));
+    }
+    catch (const std::exception &error)
+    {
+        showError(localizeMessage(QString::fromUtf8(error.what())));
+    }
+}
+
 void MainWindow::refreshProjectIdentity()
 {
     const auto &history = session_.history().stack();

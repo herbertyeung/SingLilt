@@ -157,6 +157,7 @@ Project updatedStaffNote(const Project &original, int performanceIndex, StaffPer
             note.unresolvedSoundTie = true;
     }
     note.sourceNoteIndex = -1;
+    note.confidence = 1.0;
     notes[index] = std::move(note);
     return correctedStaffProject(original, std::move(notes), original.score.writtenMeasures);
 }

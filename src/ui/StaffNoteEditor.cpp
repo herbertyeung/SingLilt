@@ -196,6 +196,7 @@ void StaffNoteEditor::setNote(Project original, StaffPerformanceNote draft)
     duration_->setText(QString::number(double(draft_.durationTicks) / TicksPerQuarter, 'g', 15));
     voice_->setText(QString::fromStdString(draft_.voice));
     baselineFields_ = fields();
+    title_->setStyleSheet(needsReview(draft_.confidence) ? "color: palette(bright-text);" : "");
     bindText(title_, "ui.original_playback.note_properties");
     bindText(help_, modalControls_ ? "ui.original_playback.add_help" : "ui.original_playback.sidebar_help");
     help_->show();
@@ -221,6 +222,7 @@ void StaffNoteEditor::clearNote()
     voice_->clear();
     pitchName_->clear();
     error_->clear();
+    title_->setStyleSheet({});
     bindText(title_, "ui.original_playback.no_selection");
     help_->hide();
     binding_ = false;
@@ -318,7 +320,7 @@ void StaffNoteEditor::refreshControls()
     for (auto *field : std::initializer_list<QWidget *>{pitch_, staff_, measure_, onset_, duration_, voice_})
         field->setEnabled(enabled);
     audition_->setEnabled(enabled);
-    apply_->setEnabled(enabled && hasDraft());
+    apply_->setEnabled(enabled && (hasDraft() || needsReview(draft_.confidence)));
     cancel_->setEnabled(enabled && hasDraft());
     delete_->setEnabled(enabled && !hasDraft());
 }

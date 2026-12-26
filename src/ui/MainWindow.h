@@ -330,6 +330,8 @@ class MainWindow : public QMainWindow
     void insertNote(QPointF position);
     void refreshReviewStatus();
     void nextUncertainNote();
+    void batchEditNotes();
+    void batchEditStaff(int first, int last, bool wholeVoice, int semitones, int scale);
     void refreshProjectIdentity();
     void refreshSourceControls();
     void rememberProject(const QString &path);

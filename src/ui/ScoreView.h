@@ -52,7 +52,7 @@ class ScoreView : public QGraphicsView
     void setPitchEditingEnabled(bool enabled);
     void setTimingEditingEnabled(bool enabled);
     void setStaffVisualEdits(const QJsonArray &edits);
-    void setSelectedStaffNote(int index);
+    void setSelectedStaffNote(int index, bool follow = false);
     void setStaffCurrent(std::int64_t sourceTick, bool playing, bool primaryEnabled, bool otherEnabled,
                          bool follow = false);
     int currentNoteIndex() const
@@ -82,6 +82,8 @@ class ScoreView : public QGraphicsView
     void resizeEvent(QResizeEvent *event) override;
 
   private:
+    void refreshReviewMarkers();
+    void styleReviewMarker(QGraphicsRectItem *item);
     void applyZoom(double factor, const QPoint &anchor);
     bool fitWidth_ = true;
     bool refitPending_ = false;

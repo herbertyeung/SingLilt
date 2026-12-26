@@ -54,6 +54,7 @@ struct StaffPerformanceNote
     std::vector<StaffBeam> beams;
     StaffStemDirection stemDirection = StaffStemDirection::Auto;
     bool hasImageAnchor = true;
+    std::optional<double> confidence;
 };
 
 struct StaffClefChange
