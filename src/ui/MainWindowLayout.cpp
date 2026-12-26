@@ -832,7 +832,22 @@ void MainWindow::createTransport(QVBoxLayout *layout)
     time_->setObjectName("playbackTime");
     transport->addWidget(time_);
     layout->addLayout(transport);
-    QObject::connect(position_, &QSlider::sliderReleased, this, [this] { seekPracticeTick(position_->value()); });
+    QObject::connect(position_, &QSlider::sliderReleased, this,
+                     [this]
+                     {
+                         const auto tick = position_->value();
+                         if (!playbackActive_ && correctionMode_ &&
+                             session_.project().notationStyle == NotationStyle::Numbered &&
+                             !numberedEditorActive() && !canReflowNumberedImage() &&
+                             (!originalAudioMode() || originalMappingCurrent()))
+                         {
+                             if (!resolveNoteDraft())
+                                 return;
+                             if (const auto event = timeline().eventIndexAtTick(tick))
+                                 selectNote(int(timeline().events[*event].sourceNoteIndex), false);
+                         }
+                         seekPracticeTick(tick);
+                     });
 
     QObject::connect(play_, &QPushButton::clicked, this, [this] { togglePlayback(); });
     QObject::connect(stop, &QPushButton::clicked, this,

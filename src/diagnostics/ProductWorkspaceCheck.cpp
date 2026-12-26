@@ -545,6 +545,12 @@ class WorkspaceProbe final : public QObject
             check("Paused playback keeps the sidebar review selection", view->currentNoteIndex() == 5);
             control<QPushButton>("inspectorNextUncertain")->click();
             check("Sidebar wraps to the first uncertain note", view->currentNoteIndex() == 2);
+            auto *position = control<QSlider>("position");
+            position->setSliderDown(true);
+            position->setValue(int(window_.timeline().events[3].startTick));
+            position->setSliderDown(false);
+            window_.updatePlayback();
+            check("Explicit paused seek moves the review cursor", view->currentNoteIndex() == 3);
             checkBatchEdit();
             auto recent = QSettings().value("projects/recent").toStringList();
             check("Successful save is remembered", recent.contains(QFileInfo(saved).absoluteFilePath()));
