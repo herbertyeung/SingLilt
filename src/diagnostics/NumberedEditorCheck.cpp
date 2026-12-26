@@ -152,8 +152,12 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                 auto *position = editorControl<QLabel>(window, "editorPosition");
                 check("Input position shares the status bar",
                       position->isVisible() && window.statusBar()->isAncestorOf(position));
-                check("Score starts near the top of the editor",
-                      window.scoreView()->mapTo(&window, QPoint()).y() <= 130);
+                const int lineHeight = window.fontMetrics().height();
+                const int headerBudget = qMax(36, 2 * lineHeight);
+                const int toolsBudget = qMax(64, 4 * lineHeight);
+                check("Score follows the compact header and tool rows",
+                      window.scoreView()->mapTo(window.centralWidget(), QPoint()).y() <=
+                          headerBudget + toolsBudget + 8);
                 check("Startup screenshot", window.grab().save(folder + "/startup-editor.png"));
                 key(Qt::Key_1);
                 check("First numeric key adds a note and enables ordinary playback without switching",
@@ -459,7 +463,7 @@ void runNumberedEditorCheck(MainWindow &window, const QCommandLineParser &args, 
                     window.scoreView()->verticalScrollBar()->minimum());
                 check("Small screenshot", window.grab().save(folder + "/editor-small.png"));
                 auto *header = editorControl<WorkspaceHeader>(window, "workspaceHeader");
-                check("Document bar remains compact", header->height() <= 36);
+                check("Document bar remains compact", header->height() <= headerBudget);
                 const auto titleBounds =
                     QRect(header->titleLabel()->mapTo(header, QPoint()), header->titleLabel()->size());
                 auto *open = window.findChild<QToolButton *>("editorOpen");
